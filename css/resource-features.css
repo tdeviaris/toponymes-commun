@@ -138,6 +138,18 @@ a { color: #0056b3; overflow-wrap: anywhere; }
 .observer figure { margin:0; }
 .observer img { width:100%; max-height:350px; object-fit:contain; }
 .story { max-width: 900px; margin: 0 auto; line-height:1.7; }
+.voyage-group { max-width: 980px; margin: 34px auto 0; }
+.voyage-group + .voyage-group { margin-top: 42px; padding-top: 34px; border-top: 1px solid #d7d2c8; }
+.voyage-group-title { margin: 0; color: #213f56; font-size: clamp(1.45rem, 2.6vw, 1.9rem); text-align: left; }
+.voyage-group-title::after { content: ""; display: block; width: 64px; height: 3px; margin-top: 10px; border-radius: 3px; background: #c59742; }
+.voyage-group-intro { max-width: 780px; margin: 14px 0 24px; color: #4e5962; line-height: 1.65; }
+.departure-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 24px; align-items: start; }
+.departure-card { overflow: hidden; border: 1px solid #d8d1c4; border-radius: 14px; background: #fff; box-shadow: 0 10px 26px rgba(30, 42, 50, .12); }
+.departure-card video { display: block; width: 100%; aspect-ratio: 16 / 9; object-fit: cover; background: #172027; }
+.departure-card-body { padding: 20px 22px 22px; }
+.departure-card-body h3 { margin: 5px 0 10px; color: #213f56; font-family: 'EB Garamond', Georgia, serif; font-size: 1.42rem; line-height: 1.25; }
+.departure-card-body p:last-child { margin: 0; color: #46515a; line-height: 1.6; }
+.departure-date { margin: 0; color: #8b6529; font-size: .78rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
 .story figure { margin: 24px 0; }
 .story figure img { width: 100%; max-height: 420px; object-fit:contain; background:#f7f7f5; border-radius:10px; }
 .story h2 { font-size:1.55rem; margin:28px 0 12px; }
@@ -168,4 +180,4 @@ body.resource-modal-open { overflow: hidden; }
 .story-card { padding: 24px; margin: 24px auto; }
 .story-card h2 { margin-top: 0; }
 .coming-soon { display: inline-block; padding: 6px 12px; border-radius: 999px; background: #edf4fc; color: #0056b3; font-weight: 700; }
-@media(max-width:768px) { .story-card { padding: 18px; } .resource-modal-header h2 { font-size: .95rem; } }
+@media(max-width:768px) { .story-card { padding: 18px; } .voyage-group { margin-top: 28px; } .voyage-group + .voyage-group { margin-top: 32px; padding-top: 28px; } .departure-grid { grid-template-columns: 1fr; } .departure-card-body { padding: 18px; } .resource-modal-header h2 { font-size: .95rem; } }
