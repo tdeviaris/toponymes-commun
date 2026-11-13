@@ -1167,13 +1167,22 @@ ${MOBILE_ROUTES}            </div>
             return `<a href="${safeUrl}" target="_blank" rel="noopener noreferrer">${safeLabel}</a>`;
         };
 
-        const enhanceWikiText = (text, lang) => {
+        let popupItalicsByCode = Object.create(null);
+
+        const popupItalicTerms = (place, field) => {
+            const record = popupItalicsByCode[place?.code];
+            const terms = record?.[field];
+            return Array.isArray(terms) ? terms : [];
+        };
+
+        const enhanceWikiText = (text, lang, italicTerms = []) => {
             if (!text || typeof text !== 'string') {
                 return '';
             }
             const defaultDomain = lang === 'fr' ? 'fr' : 'en';
             const pattern = /\$([^$]+)\$([^$]+)\$/g;
-            
+            const linkTokens = [];
+
             const replacer = (match, label, identifier) => {
                 let currentDomain = defaultDomain;
                 let finalIdentifier = (identifier || '').trim();
@@ -1191,16 +1200,29 @@ ${MOBILE_ROUTES}            </div>
                     const safeLabel = escapeHtml(trimmedLabel);
                     const safeIdentifier = escapeHtml(finalIdentifier);
                     const wikiUrl = `https://${currentDomain}.wikipedia.org/wiki/${titreWikipedia(finalIdentifier)}`;
-                    return `<a href="${wikiUrl}" class="wiki-link" data-lang="${currentDomain}" data-title="${safeIdentifier}" target="_blank" rel="noopener noreferrer">${safeLabel}</a>`;
+                    const tokenIndex = linkTokens.length;
+                    linkTokens.push(`<a href="${wikiUrl}" class="wiki-link" data-lang="${currentDomain}" data-title="${safeIdentifier}" target="_blank" rel="noopener noreferrer">${safeLabel}</a>`);
+                    return `\uE000${tokenIndex}\uE001`;
                 }
                 return match; // Return original if invalid
             };
 
-            const processedText = text.replace(pattern, replacer);
-            
-            return processedText
+            let safeText = escapeHtml(text.replace(pattern, replacer));
+            const terms = Array.from(new Set(
+                italicTerms
+                    .filter(term => typeof term === 'string' && term.trim())
+                    .map(term => escapeHtml(term.trim()))
+            )).sort((a, b) => b.length - a.length);
+
+            if (terms.length) {
+                const italicPattern = new RegExp(terms.map(escapeRegExp).join('|'), 'g');
+                safeText = safeText.replace(italicPattern, match => `<em>${match}</em>`);
+            }
+
+            return safeText
                 .replace(/\r\n/g, '\n')
-                .replace(/\n/g, '<br>');
+                .replace(/\n/g, '<br>')
+                .replace(/\uE000(\d+)\uE001/g, (match, index) => linkTokens[Number(index)] || match);
         };
 
         const extractCoordinates = (place) => {
@@ -1991,11 +2013,25 @@ ${MOBILE_ROUTES}            </div>
         // Une image deja plus etroite que la vignette n'en a pas : l'original
         // reste alors en dernier recours.
         const vignetteWikimedia = (url, largeur) => {
-            const m = /^(https:\/\/upload\.wikimedia\.org\/wikipedia\/[a-z]+)\/([0-9a-f])\/([0-9a-f]{2})\/([^/?#]+)$/.exec(url || '');
-            if (!m) return null;
-            const [, base, a, ab, nom] = m;
-            const ext = /\.tiff?$/i.test(nom) ? '.jpg' : (/\.svg$/i.test(nom) ? '.png' : '');
-            return `${base}/thumb/${a}/${ab}/${nom}/${largeur}px-${nom}${ext}`;
+            const valeur = (url || '').trim();
+            const directe = /^(https:\/\/upload\.wikimedia\.org\/wikipedia\/[a-z]+)\/([0-9a-f])\/([0-9a-f]{2})\/([^/?#]+)(?:[?#].*)?$/i.exec(valeur);
+            if (directe) {
+                const [, base, a, ab, nom] = directe;
+                const ext = /\.tiff?$/i.test(nom) ? '.jpg' : (/\.svg$/i.test(nom) ? '.png' : '');
+                return `${base}/thumb/${a}/${ab}/${nom}/${largeur}px-${nom}${ext}`;
+            }
+
+            // La colonne URL IMG peut conserver le lien lisible d'une page
+            // Commons. Special:Redirect le transforme en image et accepte une
+            // largeur, sans qu'il soit necessaire de recopier l'URL technique
+            // upload.wikimedia.org dans le tableau.
+            const page = /^https:\/\/commons\.wikimedia\.org\/wiki\/(?:File:|File%3A)([^?#]+)(?:[?#].*)?$/i.exec(valeur);
+            if (!page) return null;
+            let nom;
+            try { nom = decodeURIComponent(page[1]); }
+            catch (err) { nom = page[1]; }
+            nom = nom.replace(/ /g, '_');
+            return `https://commons.wikimedia.org/wiki/Special:Redirect/file/${encodeURIComponent(nom)}?width=${largeur}`;
         };
 
         // Passe a l'adresse suivante de data-secours ; la liste epuisee,
@@ -3112,12 +3148,21 @@ ${MOBILE_ROUTES}            </div>
         // planche manquera, mais la fiche s'affichera, et le lien distant
         // prend le relais comme pour toute image absente.
         let imgAlias = {};
+        let imgSources = {};
         const chargeImgAlias = async () => {
             try {
                 const r = await fetch('data/img_alias.json', { cache: 'no-cache' });
                 if (r.ok) imgAlias = await r.json();
             } catch (err) {
                 // silencieux : l'absence de table n'empeche pas la carte
+            }
+        };
+        const chargeImgSources = async () => {
+            try {
+                const r = await fetch('data/img_sources.json', { cache: 'no-cache' });
+                if (r.ok) imgSources = await r.json();
+            } catch (err) {
+                // Les anciennes images sans manifeste continuent de fonctionner.
             }
         };
         // Le meme renvoi, pour un chemin deja forme.
@@ -6009,16 +6054,26 @@ ${MOBILE_ROUTES}            </div>
                     const fullWidthBlocks = [];
 
                     const wikiLang = currentLang === 'fr' ? 'fr' : 'en';
-                    const characteristicText = (currentLang === 'fr') ? place.characteristic_fr : place.characteristic;
+                    const characteristicField = (currentLang === 'fr') ? 'characteristic_fr' : 'characteristic';
+                    const characteristicText = place[characteristicField];
                     if (characteristicText && characteristicText.trim() !== "") {
-                        const enrichedCharacteristic = enhanceWikiText(characteristicText, wikiLang);
+                        const enrichedCharacteristic = enhanceWikiText(
+                            characteristicText,
+                            wikiLang,
+                            popupItalicTerms(place, characteristicField)
+                        );
                         const highlightedCharacteristic = highlightHtml(enrichedCharacteristic);
                         fullWidthBlocks.push(`<p class="popup-characteristic-p"><strong>${trans['popup-characteristic-label']}</strong> ${highlightedCharacteristic}</p>`);
                     }
 
-                    const historyText = (currentLang === 'fr') ? place.history_fr : place.history;
+                    const historyField = (currentLang === 'fr') ? 'history_fr' : 'history';
+                    const historyText = place[historyField];
                     if (historyText && historyText.trim() !== "") {
-                        const enrichedHistory = enhanceWikiText(historyText, wikiLang);
+                        const enrichedHistory = enhanceWikiText(
+                            historyText,
+                            wikiLang,
+                            popupItalicTerms(place, historyField)
+                        );
                         const highlightedHistory = highlightHtml(enrichedHistory);
                         fullWidthBlocks.push(`<p><strong>${trans['popup-history-label']}</strong> ${highlightedHistory}</p>`);
                     }
@@ -6038,7 +6093,14 @@ ${MOBILE_ROUTES}            </div>
 
                     if (place.imgUrl && place.imgUrl.trim() !== "") {
                         const distante = place.imgUrl.trim();
-                        const localImgPath = cheminTelecharg(place.code, 'Img');
+                        const sourceLocale = imgSources[`${place.code}_Img`];
+                        // Une copie suivie dont l'URL a changé est périmée :
+                        // l'image distante devient prioritaire jusqu'au prochain
+                        // passage du téléchargeur. Les copies historiques, sans
+                        // manifeste, gardent le comportement antérieur.
+                        const localImgPath = (!sourceLocale || sourceLocale === distante)
+                            ? cheminTelecharg(place.code, 'Img')
+                            : null;
                         // Chaque image tente d'abord la copie locale, puis une
                         // vignette Wikimedia, et l'original en dernier.
                         const chaine = (...urls) => escapeHtml(
@@ -6129,7 +6191,8 @@ ${MOBILE_ROUTES}            </div>
         (async () => {
             try {
                 // La table d'alias des planches, avant toute fiche.
-                await chargeImgAlias();
+                await Promise.all([chargeImgAlias(), chargeImgSources()]);
+                popupItalicsByCode = await loadJsonFile('data/popup_italics.json') || Object.create(null);
                 // Toutes les expeditions declarees, dans l'ordre du registre.
                 const lots = [];
                 for (const cfg of Object.values(expeditionConfigs)) {
