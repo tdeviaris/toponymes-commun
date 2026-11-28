@@ -70,12 +70,13 @@ export default async function handler(req, res) {
     res.setHeader('Cache-Control', 'no-cache');
     res.setHeader('Connection', 'keep-alive');
     stream = openai.responses.stream({
-      // Mesuré sur le corpus complet (voir rag/departager.mjs) : sur six
-      // épreuves, terra produit deux fois moins de liens morts que gpt-5.4-mini
-      // et ne laisse jamais fuir de marqueur de citation. Il coûte 0,8 seconde
-      // de plus avant le premier mot — le reste s'écrit sous les yeux du
-      // lecteur, qui ne l'attend donc pas.
-      model: 'gpt-5.6-terra',
+      // Banc du 28/11/2026 (rag/comparer_trois_modeles.mjs, 6 épreuves x 3) :
+      // face à gpt-5.6-terra et gpt-6.2-sol, gpt-6.1-terra a le même premier
+      // mot médian (4,9 s contre 4,6 et 4,5) mais une queue bien plus courte
+      // (13 s au pire contre 24 s pour 5.6-terra), deux fois moins de liens
+      // morts et un coût par question divisé par plus de deux. gpt-6.2-sol
+      // est écarté : il laisse fuir des marqueurs filecite et tutoie.
+      model: 'gpt-6.1-terra',
       instructions: TOPONYMES_INSTRUCTIONS,
       input: messageWithLanguage,
       previous_response_id: responseId,
