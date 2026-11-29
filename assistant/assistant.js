@@ -582,6 +582,8 @@
         document.addEventListener('click', (evt) => {
             const lien = evt.target.closest('a[data-journal]');
             if (!lien) return;
+            // Autre site (nouvel onglet) ou Cmd/Ctrl+clic : on laisse faire le navigateur.
+            if (lien.target === '_blank' || evt.metaKey || evt.ctrlKey || evt.shiftKey) return;
             evt.preventDefault();
             sessionStorage.setItem('expertScrollY', window.scrollY);
             sessionStorage.setItem('expertChatScrollTop', chatMessages.scrollTop);
@@ -765,7 +767,23 @@
                         const jour = value.match(RENVOI_JOURNEE);
                         if (jour && journeeExiste(jour[1], jour[2])) {
                             const cible = `${jour[1]}@${jour[2].trim()}`;
-                            html = `<a href="#" data-journal="${escapeAttr(cible)}" class="journal-link">${escapeHtml(label)}</a>`;
+                            // Le lien porte sa vraie destination : la barre d'etat
+                            // la montre, et Cmd+clic l'ouvre dans un onglet. Une
+                            // journee tenue a bord d'un navire de l'autre site
+                            // (le Geographe vu depuis Flinders, l'Investigator vu
+                            // depuis French Place Names) n'est cartographiee que
+                            // la-bas : on l'ouvre dans un nouvel onglet, signale
+                            // par une fleche, pour ne pas perdre la conversation.
+                            const href = lienJournee(cible);
+                            const ailleurs = /^https?:/i.test(href);
+                            const nomSite = /flinders/i.test(href) ? 'Flinders Place Names' : 'French Place Names';
+                            const navire = jour[2].trim();
+                            const infobulle = currentLang === 'fr'
+                                ? `S'ouvre dans un nouvel onglet, sur la carte de ${nomSite} (journal de ${navire})`
+                                : `Opens in a new tab, on the ${nomSite} map (log of ${navire})`;
+                            html = ailleurs
+                                ? `<a href="${escapeAttr(href)}" data-journal="${escapeAttr(cible)}" class="journal-link journal-link-ailleurs" target="_blank" rel="noopener" title="${escapeAttr(infobulle)}">${escapeHtml(label)}&nbsp;↗</a>`
+                                : `<a href="${escapeAttr(href)}" data-journal="${escapeAttr(cible)}" class="journal-link">${escapeHtml(label)}</a>`;
                         } else {
                             html = escapeHtml(label);
                         }
