@@ -779,7 +779,7 @@
                             const nomSite = /flinders/i.test(href) ? 'Flinders Place Names' : 'French Place Names';
                             const navire = jour[2].trim();
                             const infobulle = currentLang === 'fr'
-                                ? `S'ouvre dans un nouvel onglet, sur la carte de ${nomSite} (journal de ${navire})`
+                                ? `S'ouvre dans un nouvel onglet, sur la carte de ${nomSite} (journal ${('de ' + navire).replace(/^de le /i, 'du ').replace(/^de les /i, 'des ')})`
                                 : `Opens in a new tab, on the ${nomSite} map (log of ${navire})`;
                             html = ailleurs
                                 ? `<a href="${escapeAttr(href)}" data-journal="${escapeAttr(cible)}" class="journal-link journal-link-ailleurs" target="_blank" rel="noopener" title="${escapeAttr(infobulle)}">${escapeHtml(label)}&nbsp;↗</a>`
