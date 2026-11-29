@@ -200,6 +200,80 @@
             return `https://${normalizedLang}.wikipedia.org/wiki/${encodeURIComponent(title)}`;
         };
 
+        // Dany Breelle, auteure du projet, n'a pas de fiche Wikipedia : son nom
+        // mene a la page « L'auteure » du site plutot qu'a une page inexistante.
+        const estAuteure = (valeur) => {
+            let v = String(valeur || '');
+            try { v = decodeURIComponent(v); } catch (e) { /* tel quel */ }
+            v = v.replace(/_/g, ' ').normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+                .replace(/\s+/g, ' ').trim().toLowerCase();
+            return /^dany (breelle|brelle)$/.test(v);
+        };
+        const lienAuteure = (texte) =>
+            `<a href="author.html" data-auteure="1">${escapeHtml(texte)}</a>`;
+
+        // Le modele propose des fiches Wikipedia qui n'existent pas toujours.
+        // Chaque lien est verifie aupres de l'API de Wikipedia : fiche absente
+        // dans la langue demandee -> on essaie l'autre langue (fr/en) ; absente
+        // dans les deux -> le lien disparait, le nom reste en texte. Les
+        // reponses sont mises en cache pour la session. En cas d'erreur reseau,
+        // on laisse le lien tel quel.
+        const cacheWiki = new Map();
+        const ficheExiste = (lang, titre) => {
+            const cle = `${lang}:${titre}`;
+            if (!cacheWiki.has(cle)) {
+                const url = `https://${lang}.wikipedia.org/w/api.php?action=query&format=json&origin=*&redirects=1&titles=${encodeURIComponent(titre)}`;
+                cacheWiki.set(cle, fetch(url)
+                    .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
+                    .then((j) => {
+                        const pages = Object.values(j?.query?.pages || {});
+                        return pages.length > 0 && pages.every((pg) => !('missing' in pg) && !('invalid' in pg));
+                    })
+                    .catch(() => { cacheWiki.delete(cle); return null; }));
+            }
+            return cacheWiki.get(cle);
+        };
+        const urlWikipediaValide = async (href) => {
+            const m = String(href).match(/^https?:\/\/(fr|en)\.(?:m\.)?wikipedia\.org\/wiki\/([^#?]+)/i);
+            if (!m) return href;
+            const lang = m[1].toLowerCase();
+            let titre = m[2];
+            try { titre = decodeURIComponent(titre); } catch (e) { /* tel quel */ }
+            titre = titre.replace(/_/g, ' ');
+            const ici = await ficheExiste(lang, titre);
+            if (ici !== false) return href; // existe, ou verification impossible
+            const autre = lang === 'fr' ? 'en' : 'fr';
+            if (await ficheExiste(autre, titre) === true) {
+                return `https://${autre}.wikipedia.org/wiki/${encodeURIComponent(titre.replace(/ /g, '_'))}`;
+            }
+            return null;
+        };
+        const nettoieLiensWikipedia = (conteneur) => Promise.all(
+            [...conteneur.querySelectorAll('a[href*="wikipedia.org/wiki/"]:not([data-wiki])')].map((a) => {
+                a.setAttribute('data-wiki', 'verif');
+                return urlWikipediaValide(a.getAttribute('href')).then((url) => {
+                    if (url) {
+                        a.setAttribute('href', url);
+                        a.setAttribute('data-wiki', 'ok');
+                    } else {
+                        a.replaceWith(document.createTextNode(a.textContent));
+                    }
+                });
+            }));
+        // Les reponses sont reecrites a chaque fragment recu, et les
+        // conversations restaurees sont rendues d'un bloc : on observe le fil
+        // et l'on verifie tout nouveau lien Wikipedia qui y apparait.
+        let verifWikiPrevue = false;
+        new MutationObserver(() => {
+            if (verifWikiPrevue) return;
+            verifWikiPrevue = true;
+            requestAnimationFrame(() => {
+                verifWikiPrevue = false;
+                nettoieLiensWikipedia(chatMessages);
+            });
+        }).observe(chatMessages, { childList: true, subtree: true });
+        nettoieLiensWikipedia(chatMessages);
+
         // Chaque toponyme et chaque journee de journal s'ouvrent sur la carte du
         // site qui les porte : Flinders sur Flinders Place Names, Baudin et
         // d'Entrecasteaux sur French Place Names. Sur son propre site, le lien
@@ -750,6 +824,8 @@
                                 : label;
                             html = `<a href="${escapeAttr(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(linkText)}</a>`;
                         }
+                    } else if (type === 'person' && estAuteure(value)) {
+                        html = lienAuteure(label || 'Dany Bréelle');
                     } else if (type === 'person') {
                         const wikiLang = currentLang === 'fr' ? 'fr' : 'en';
                         const wikiUrl = buildSafeWikipediaUrl(wikiLang, value);
@@ -815,6 +891,8 @@
                     html = safeMapHref
                         ? `<a href="${escapeAttr(safeMapHref)}">${escapeHtml(label)}</a>`
                         : escapeHtml(label);
+                } else if (estAuteure(id)) {
+                    html = lienAuteure(label || 'Dany Bréelle');
                 } else {
                     // Fallback: supposé Wikipedia EN/FR selon langue
                     const wikiLang = currentLang === 'fr' ? 'fr' : 'en';
@@ -1016,6 +1094,11 @@
         // et l'on reecrit chaque ancre ; celles qu'on ne sait pas resoudre
         // perdent leur lien plutot que de mener nulle part.
         const rendAbsoluesLesAncres = async (conteneur, texteDeContexte) => {
+            for (const lien of conteneur.querySelectorAll('a[data-auteure]')) {
+                lien.setAttribute('href', `${SITE_PUBLIC}/author.html`);
+                lien.removeAttribute('data-auteure');
+            }
+            await nettoieLiensWikipedia(conteneur);
             for (const lien of conteneur.querySelectorAll('a[data-journal]')) {
                 const cible = lien.getAttribute('data-journal');
                 lien.setAttribute('href', lienJournee(cible, true));
