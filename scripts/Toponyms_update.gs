@@ -1046,3 +1046,14 @@ function doPost(e) {
       .setMimeType(ContentService.MimeType.JSON);
   }
 }
+function testeJetonFlinders() {
+  const token = PropertiesService.getScriptProperties().getProperty(GITHUB_TOKEN_NAME);
+  const r = UrlFetchApp.fetch('https://api.github.com/repos/' + GITHUB_USER + '/' + DEPOT_FLINDERS, {
+    headers: { Authorization: 'token ' + token, Accept: 'application/vnd.github.v3+json' },
+    muteHttpExceptions: true
+  });
+  const h = r.getHeaders();
+  Logger.log('Code : ' + r.getResponseCode());
+  Logger.log('Droits du jeton (jeton classique) : ' + (h['x-oauth-scopes'] || h['X-OAuth-Scopes'] || 'aucun → jeton fine-grained'));
+  Logger.log('Expiration : ' + (h['github-authentication-token-expiration'] || h['GitHub-Authentication-Token-Expiration'] || 'non indiquée'));
+}
