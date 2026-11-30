@@ -59,6 +59,16 @@ const FLINDERS_PATH = 'data/flinders.json';
 // l'on publie, a part, les fragments en italique de chaque fiche. La carte
 // les remet en italique dans les fiches (popupItalicTerms, carte.js).
 const ITALIQUES_PATH = 'data/popup_italics.json';
+// Les quatre colonnes de recit, memes en-tetes dans les onglets Source et Flinders.
+const CHAMPS_ITALIQUES = [
+  ['Caracteristiques (FR)', 'characteristic_fr'],
+  ['Characteristic (EN)', 'characteristic'],
+  ['Histoire (FR)', 'history_fr'],
+  ['Story (EN)', 'history']
+];
+// Un italique reduit a l'un de ces mots serait mis en italique partout : ignore.
+const MOTS_VIDES = new Set(['le', 'la', 'les', "l'", 'l’', 'de', 'du', 'des', 'un', 'une', 'et',
+                            'the', 'a', 'an', 'of', 'and']);
 
 const SHEET_NAME = 'Source';       // d'Entrecasteaux et Baudin
 const FLINDERS_SHEET = 'Flinders'; // Flinders, avec ses colonnes propres
@@ -201,6 +211,9 @@ function majGitHub(forcer) {
     // Chaque fichier part d'abord dans le dépôt de son site, puis en copie
     // dans l'autre. Un fichier inchangé n'est pas renvoyé : pas de commit,
     // donc pas de déploiement.
+    // Les italiques de l'onglet Flinders rejoignent ceux de l'onglet Source.
+    Object.assign(datasets.italiques, italiquesFlinders());
+
     const envois = [
       { chemin: ENTRECASTEAUX_PATH, donnees: datasets.entrecasteaux,
         nom: "d'Entrecasteaux", depots: [GITHUB_REPO, DEPOT_FLINDERS] },
@@ -407,12 +420,6 @@ function convertSheetToTwoDatasets() {
   const baudin_data = [];
 
   // Texte enrichi des quatre colonnes de recit, lu d'un bloc par colonne.
-  const CHAMPS_ITALIQUES = [
-    ['Caracteristiques (FR)', 'characteristic_fr'],
-    ['Characteristic (EN)', 'characteristic'],
-    ['Histoire (FR)', 'history_fr'],
-    ['Story (EN)', 'history']
-  ];
   const richesParChamp = {};
   CHAMPS_ITALIQUES.forEach(([entete, champ]) => {
     const i = headerMap[norme(entete)];
@@ -422,7 +429,7 @@ function convertSheetToTwoDatasets() {
   const italiques = {
     _meta: {
       spreadsheetId: SpreadsheetApp.getActiveSpreadsheet().getId(),
-      sheet: SHEET_NAME,
+      sheet: `${SHEET_NAME}, ${FLINDERS_SHEET}`,
       fields: CHAMPS_ITALIQUES.map((c) => c[1])
     }
   };
@@ -512,29 +519,66 @@ function convertSheetToTwoDatasets() {
 
 
 /**
- * Les passages en italique d'une cellule en texte enrichi : les tronçons
- * italiques contigus sont réunis, débarrassés des espaces de bord, et chaque
- * fragment n'est gardé qu'une fois. Même règle que scripts/extract_sheet_italics.py.
+ * Les passages en italique d'une cellule en texte enrichi. Les tronçons
+ * italiques contigus sont réunis ; un italique qui coupe un mot (« L » romain
+ * suivi de « e Naturaliste » en italique) est étendu au mot entier ; les
+ * espaces de bord sont retirés ; un fragment trop court ou réduit à un article
+ * est ignoré ; chaque fragment n'est gardé qu'une fois.
  */
 function fragmentsItaliques(texteEnrichi) {
   if (!texteEnrichi) return [];
-  const fragments = [];
-  let actif = [];
-  const ferme = () => {
-    const f = actif.join('').trim();
-    if (f) fragments.push(f);
-    actif = [];
-  };
+  const texte = texteEnrichi.getText();
+  const lettre = (c) => /[\p{L}\p{N}]/u.test(c || '');
+  const plages = [];
   texteEnrichi.getRuns().forEach((troncon) => {
     const style = troncon.getTextStyle();
-    if (style && style.isItalic()) {
-      actif.push(troncon.getText());
-    } else if (actif.length) {
-      ferme();
-    }
+    if (!(style && style.isItalic())) return;
+    const a = troncon.getStartIndex(), b = troncon.getEndIndex();
+    const derniere = plages[plages.length - 1];
+    if (derniere && derniere[1] === a) derniere[1] = b; else plages.push([a, b]);
   });
-  if (actif.length) ferme();
-  return Array.from(new Set(fragments));
+  const fragments = [];
+  plages.forEach(([a, b]) => {
+    while (a > 0 && lettre(texte[a - 1]) && lettre(texte[a])) a--;
+    while (b < texte.length && lettre(texte[b]) && lettre(texte[b - 1])) b++;
+    const f = texte.slice(a, b).trim();
+    if (f.length < 3 || MOTS_VIDES.has(f.toLowerCase()) || fragments.includes(f)) return;
+    fragments.push(f);
+  });
+  return fragments;
+}
+
+
+/**
+ * Les italiques des colonnes de récit de l'onglet Flinders, par code. Même
+ * règle que pour l'onglet Source ; ils rejoignent le même fichier.
+ */
+function italiquesFlinders() {
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(FLINDERS_SHEET);
+  if (!sheet) return {};
+  const data = sheet.getDataRange().getValues();
+  if (data.length <= 1) return {};
+  const entetes = data[0].map((h) => (h || '').toString().trim());
+  const iCode = entetes.indexOf('Code');
+  if (iCode < 0) return {};
+  const riches = {};
+  CHAMPS_ITALIQUES.forEach(([entete, champ]) => {
+    const i = entetes.indexOf(entete);
+    if (i >= 0) riches[champ] = sheet.getRange(2, i + 1, data.length - 1, 1).getRichTextValues();
+  });
+  const resultat = {};
+  data.slice(1).forEach((row, idx) => {
+    const code = String(row[iCode] || '').trim();
+    if (!code) return;
+    const fiche = {};
+    Object.keys(riches).forEach((champ) => {
+      const cellule = riches[champ][idx];
+      const fragments = fragmentsItaliques(cellule && cellule[0]);
+      if (fragments.length) fiche[champ] = fragments;
+    });
+    if (Object.keys(fiche).length) resultat[code] = fiche;
+  });
+  return resultat;
 }
 
 

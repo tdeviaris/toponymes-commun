@@ -1215,7 +1215,11 @@ ${MOBILE_ROUTES}            </div>
             )).sort((a, b) => b.length - a.length);
 
             if (terms.length) {
-                const italicPattern = new RegExp(terms.map(escapeRegExp).join('|'), 'g');
+                // Mot entier seulement : un italique ne deborde jamais sur un
+                // mot plus long (« la » dans « laisse », « Recherche » dans
+                // « Recherches »).
+                const italicPattern = new RegExp(
+                    `(?<![\\p{L}\\p{N}])(?:${terms.map(escapeRegExp).join('|')})(?![\\p{L}\\p{N}])`, 'gu');
                 safeText = safeText.replace(italicPattern, match => `<em>${match}</em>`);
             }
 
