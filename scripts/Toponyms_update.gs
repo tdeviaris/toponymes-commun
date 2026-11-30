@@ -53,6 +53,12 @@ const DEPOT_FLINDERS = 'FlindersPlaceNames';
 const ENTRECASTEAUX_PATH = 'data/entrecasteaux.json';
 const BAUDIN_PATH = 'data/baudin.json';
 const FLINDERS_PATH = 'data/flinders.json';
+// Les italiques des colonnes N a Q de l'onglet Source (Caracteristiques,
+// Characteristic, Histoire, Story). Les valeurs lues par getValues() perdent
+// la mise en forme partielle d'une cellule : on la relit en texte enrichi et
+// l'on publie, a part, les fragments en italique de chaque fiche. La carte
+// les remet en italique dans les fiches (popupItalicTerms, carte.js).
+const ITALIQUES_PATH = 'data/popup_italics.json';
 
 const SHEET_NAME = 'Source';       // d'Entrecasteaux et Baudin
 const FLINDERS_SHEET = 'Flinders'; // Flinders, avec ses colonnes propres
@@ -199,7 +205,10 @@ function majGitHub(forcer) {
       { chemin: ENTRECASTEAUX_PATH, donnees: datasets.entrecasteaux,
         nom: "d'Entrecasteaux", depots: [GITHUB_REPO, DEPOT_FLINDERS] },
       { chemin: BAUDIN_PATH, donnees: datasets.baudin, nom: 'Baudin',
-        depots: [GITHUB_REPO, DEPOT_FLINDERS] }
+        depots: [GITHUB_REPO, DEPOT_FLINDERS] },
+      { chemin: ITALIQUES_PATH, donnees: datasets.italiques, nom: 'Italiques des fiches',
+        depots: [GITHUB_REPO, DEPOT_FLINDERS],
+        compte: Object.keys(datasets.italiques).length - 1 }
     ];
     if (flinders) {
       envois.push({ chemin: FLINDERS_PATH, donnees: flinders, nom: 'Flinders',
@@ -222,7 +231,8 @@ function majGitHub(forcer) {
           resume.push(`${envoi.nom} (${depot}) : inchangé`);
         } else {
           auMoinsUnEnvoi = true;
-          resume.push(`${envoi.nom} (${depot}) : ${envoi.donnees.length} entrées envoyées`);
+          const nombre = envoi.compte !== undefined ? envoi.compte : envoi.donnees.length;
+          resume.push(`${envoi.nom} (${depot}) : ${nombre} entrées envoyées`);
         }
       });
     });
@@ -396,6 +406,27 @@ function convertSheetToTwoDatasets() {
   const entrecasteaux_data = [];
   const baudin_data = [];
 
+  // Texte enrichi des quatre colonnes de recit, lu d'un bloc par colonne.
+  const CHAMPS_ITALIQUES = [
+    ['Caracteristiques (FR)', 'characteristic_fr'],
+    ['Characteristic (EN)', 'characteristic'],
+    ['Histoire (FR)', 'history_fr'],
+    ['Story (EN)', 'history']
+  ];
+  const richesParChamp = {};
+  CHAMPS_ITALIQUES.forEach(([entete, champ]) => {
+    const i = headerMap[norme(entete)];
+    if (i === undefined || !data.length) return;
+    richesParChamp[champ] = sheet.getRange(2, i + 1, data.length, 1).getRichTextValues();
+  });
+  const italiques = {
+    _meta: {
+      spreadsheetId: SpreadsheetApp.getActiveSpreadsheet().getId(),
+      sheet: SHEET_NAME,
+      fields: CHAMPS_ITALIQUES.map((c) => c[1])
+    }
+  };
+
   data.forEach((row, idx) => {
     try {
       const expedition_value = (row[expeditionIndex] || '').toString().trim().toLowerCase();
@@ -448,10 +479,25 @@ function convertSheetToTwoDatasets() {
       };
 
       // Trie l'objet dans la bonne liste
+      let retenu = true;
       if (expedition_value === "d'entrecasteaux" || expedition_value === "entrecasteaux") {
           entrecasteaux_data.push(place);
       } else if (expedition_value === 'baudin') {
           baudin_data.push(place);
+      } else {
+          retenu = false;
+      }
+
+      // Les fragments en italique de cette fiche, champ par champ.
+      const code = String(place.code || '').trim();
+      if (retenu && code) {
+        const fiche = {};
+        Object.keys(richesParChamp).forEach((champ) => {
+          const cellule = richesParChamp[champ][idx];
+          const fragments = fragmentsItaliques(cellule && cellule[0]);
+          if (fragments.length) fiche[champ] = fragments;
+        });
+        if (Object.keys(fiche).length) italiques[code] = fiche;
       }
     } catch (err) {
       const rowInfo = `Ligne ${idx + 2} (après en-tête)`;
@@ -461,7 +507,34 @@ function convertSheetToTwoDatasets() {
     }
   });
 
-  return { entrecasteaux: entrecasteaux_data, baudin: baudin_data };
+  return { entrecasteaux: entrecasteaux_data, baudin: baudin_data, italiques: italiques };
+}
+
+
+/**
+ * Les passages en italique d'une cellule en texte enrichi : les tronçons
+ * italiques contigus sont réunis, débarrassés des espaces de bord, et chaque
+ * fragment n'est gardé qu'une fois. Même règle que scripts/extract_sheet_italics.py.
+ */
+function fragmentsItaliques(texteEnrichi) {
+  if (!texteEnrichi) return [];
+  const fragments = [];
+  let actif = [];
+  const ferme = () => {
+    const f = actif.join('').trim();
+    if (f) fragments.push(f);
+    actif = [];
+  };
+  texteEnrichi.getRuns().forEach((troncon) => {
+    const style = troncon.getTextStyle();
+    if (style && style.isItalic()) {
+      actif.push(troncon.getText());
+    } else if (actif.length) {
+      ferme();
+    }
+  });
+  if (actif.length) ferme();
+  return Array.from(new Set(fragments));
 }
 
 
