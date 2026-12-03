@@ -6136,11 +6136,18 @@ ${MOBILE_ROUTES}            </div>
 
                         // Les images libres demandent leur attribution : la
                         // fiche la porte sous l'image, en petits caracteres.
-                        const credit = (place.imgCredit || '').trim();
+                        const credit = ((currentLang === 'fr'
+                            ? place.imgCredit_fr
+                            : place.imgCredit) || place.imgCredit || place.imgCredit_fr || '').trim();
+                        // Les crédits peuvent entourer le titre d'un ouvrage de
+                        // simples astérisques. Le texte est d'abord échappé, puis
+                        // cette seule mise en forme sûre est appliquée.
+                        const creditMarkup = escapeHtml(credit)
+                            .replace(/\*([^*\n]+)\*/g, '<em>$1</em>');
                         const creditHtml = credit
                             ? `<p class="popup-image-credit">${place.imgSource
-                                ? `<a href="${escapeHtml(place.imgSource)}" target="_blank" rel="noopener noreferrer">${escapeHtml(credit)}</a>`
-                                : escapeHtml(credit)}</p>`
+                                ? `<a href="${escapeHtml(place.imgSource)}" target="_blank" rel="noopener noreferrer">${creditMarkup}</a>`
+                                : creditMarkup}</p>`
                             : '';
 
                         const imageHtml = `
