@@ -6001,8 +6001,14 @@ ${MOBILE_ROUTES}            </div>
                     }
                     textHtml += `<p class="popup-ause-name-p"><strong>${trans['popup-ause-name']}</strong> ${highlightMatches(place.ausEName || '')}</p>`;
 
-                    if (place.indigenousName && place.indigenousName.trim() !== "") {
-                        textHtml += `<p class="popup-indigenous-p"><strong>${trans['popup-indigenous-name']} ${place.indigenousLanguage} :</strong> ${place.indigenousName}</p>`;
+                    const indigenousName = place.indigenousName?.trim();
+                    const traditionalCountry = (currentLang === 'fr' && place.indigenousLanguage_fr?.trim())
+                        || place.indigenousLanguage?.trim();
+                    if (indigenousName) {
+                        textHtml += `<p class="popup-indigenous-p"><strong>${trans['popup-indigenous-name']}</strong> ${escapeHtml(indigenousName)}</p>`;
+                    }
+                    if (traditionalCountry) {
+                        textHtml += `<p class="popup-indigenous-p"><strong>${trans['popup-traditional-country']}</strong> ${escapeHtml(traditionalCountry)}</p>`;
                     }
 
                     const coordinatesText = formatCoordinates(lat, lon, place.code, trans);
