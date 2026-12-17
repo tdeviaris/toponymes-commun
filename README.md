@@ -19,7 +19,8 @@ son dossier `commun/`.
 - `js/resource-modals.js`, `css/resource-features.css` : fenêtres et mises en page des pages Ressources.
 - `css/nav.css` : la barre de navigation.
 - `lib/` : bibliothèques tierces (Leaflet, Esri Leaflet, PolylineDecorator, OpenSeadragon, Mirador).
-- `video/` : le film « Naissance de l’Australie sur les cartes » (FR et EN).
+- Le film « Naissance de l’Australie sur les cartes » (FR et EN) n'est plus ici : il est hébergé sur Vercel Blob
+  (espace `toponymes-videos`, https://by6u9km2u1is6znz.public.blob.vercel-storage.com/films/), pour ne pas être recopié à chaque déploiement.
 - `js/traductions-communes.js` : les textes partagés (menus, carte, recherche, fiches, journaux,
   assistant…). Chaque page le charge **avant** le `js/translations.js` du site, qui complète ou
   remplace ces textes par les siens (`Object.assign(translations.fr, {…})`).
