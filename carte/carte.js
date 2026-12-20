@@ -3868,7 +3868,8 @@ ${MOBILE_ROUTES}            </div>
                 || props?.releve_corrige || '').trim();
             // Position lue sur une gravure d'epoque plutot qu'observee : la
             // fiche le dit, et donne le repere date d'ou elle vient.
-            const surCarte = String(props?.releve_carte || '').trim();
+            const surCarte = String((lang === 'en' && props?.releve_carte_en)
+                || props?.releve_carte || '').trim();
             // Le motif n'accompagne que les positions calculees. Sur un releve
             // ordinaire, le meme champ porte des notes techniques -- « longitude
             // estimee », « longitude montre » -- qui n'ont rien a dire au lecteur.
