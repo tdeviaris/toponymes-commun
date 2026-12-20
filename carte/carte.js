@@ -3303,6 +3303,28 @@ ${MOBILE_ROUTES}            </div>
         // ne concerne qu'un navire ne montre que les recits ecrits a son bord.
         const SOURCES_JOURNAUX = [
             {
+                // Journal de d'Entrecasteaux, redige par Rossel (1808), tome 1 :
+                // transcription integrale de decembre 2026, repartie par
+                // journee. Integration : scripts/integre_entrecasteaux.py.
+                champ: 'journal_entrecasteaux',
+                miseEnForme: true,
+                traductionAutomatique: true,
+                nom: { fr: "Source : Voyage de Dentrecasteaux, rédigé par M. de Rossel",
+                       en: "Source: Voyage de Dentrecasteaux, edited by M. de Rossel" },
+                note: { fr: "Voyage de Dentrecasteaux envoyé à la recherche de La Pérouse, "
+                            + "rédigé par M. de Rossel (Paris, 1808), tome I, transcription "
+                            + "intégrale du récit (décembre 2026). Le journal de d'Entrecasteaux "
+                            + "s'arrête à la page 439 ; Rossel a continué la relation. Les "
+                            + "passages entre crochets « sic » et « date incertaine » sont des "
+                            + "remarques du site. Gallica, ark:/12148/bpt6k9782601t.",
+                        en: "Voyage de Dentrecasteaux envoyé à la recherche de La Pérouse, "
+                            + "edited by M. de Rossel (Paris, 1808), vol. I, full transcription "
+                            + "of the narrative (December 2026), translated from the French. "
+                            + "D'Entrecasteaux's journal ends on page 439; Rossel continued the "
+                            + "account. Passages in brackets marked “sic” and “uncertain date” "
+                            + "are remarks by this site. Gallica, ark:/12148/bpt6k9782601t." }
+            },
+            {
                 // Labillardiere, naturaliste embarque sur la Recherche :
                 // Relation du voyage a la recherche de La Perouse (an VIII),
                 // transcription integrale de septembre 2026, repartie par

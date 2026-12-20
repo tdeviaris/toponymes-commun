@@ -72,7 +72,7 @@
     // Catalogue des expeditions connues des deux sites ; la configuration
     // du site choisit les siennes (JOURNAUX_CONFIG.expeditions).
     const EXPEDITIONS_CATALOGUE = [
-        { cle: 'entre', couleur: '#238b45', debut: '1791-09-10', fin: '1793-10-20',
+        { cle: 'entre', couleur: '#238b45', debut: '1791-09-10', fin: '1793-10-27',
           nom: { fr: "d'Entrecasteaux", en: "d'Entrecasteaux" },
           fichiers: { fr: 'data/journaux/entrecasteaux_fr.json', en: 'data/journaux/entrecasteaux_en.json' } },
         { cle: 'baudin', couleur: '#0b63d1', debut: '1800-10-19', fin: '1803-08-07',
@@ -85,6 +85,11 @@
     const EXPEDITIONS = CFG.expeditions.map((cle) => EXPEDITIONS_CATALOGUE.find((e) => e.cle === cle));
     // Les journaux des expeditions retenues par le site.
     const JOURNAUX = [
+        // Journal du commandant, mis au net par Rossel, qui continue seul le
+        // recit apres la mort du contre-amiral (20 juillet 1793).
+        { id: 'entrecasteaux', exp: 'entre', champs: ['journal_entrecasteaux'], forme: 'paras',
+          nom: { fr: "D'Entrecasteaux", en: "D'Entrecasteaux" },
+          sous: { fr: 'Voyage rédigé par Rossel (1808)', en: 'Voyage edited by Rossel (1808)' }, navire: 'la Recherche' },
         { id: 'labillardiere', exp: 'entre', champs: ['journal_labillardiere'], forme: 'paras',
           nom: { fr: 'Labillardière', en: 'Labillardière' },
           sous: { fr: 'Relation du voyage', en: 'Account of the voyage' }, navire: 'la Recherche' },
@@ -442,7 +447,14 @@
         if (jr.forme === 'lignes') return texteLignesHtml(texte);
         const s = texteJournalHtml(texte);
         if (jr.forme === 'paras') {
-            return s.split(/\n{2,}/).map((p) => `<p class="journal-para">${p.replace(/\*([^*\n]+)\*/g, '<em>$1</em>')}</p>`).join('');
+            // Meme balisage que la fiche de la carte (texteMisEnFormeHtml) :
+            // titres (#), renvois de page et notes de bas de page [^012-1].
+            return s.split(/\n{2,}/).map((p) => `<p class="journal-para">${p
+                .replace(/^(\[t\. I+, p\. [^\]\n]*\])$/gm, '<span class="journal-page">$1</span>')
+                .replace(/^#+ +(.*)$/gm, '<strong class="journal-titre">$1</strong>')
+                .replace(/^\[\^\d+-(\d+)\]: */gm, '($1) ')
+                .replace(/\[\^\d+-(\d+)\]/g, '<sup>($1)</sup>')
+                .replace(/\*([^*\n]+)\*/g, '<em>$1</em>')}</p>`).join('');
         }
         return `<div class="${jr.forme === 'lignes' ? 'lignes' : ''}">${s.replace(/\n{2,}/g, '\n\n')}</div>`;
     };

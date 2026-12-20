@@ -57,6 +57,13 @@ TRAVAUX = [
      'de': 'français', 'vers': 'anglais',
      'quoi': "la « Relation du voyage à la recherche de La Pérouse » de "
              "Labillardière, Paris, an VIII"},
+    {'nom': 'entrecasteaux_en',
+     'source': os.path.join(JOURNAUX, 'entrecasteaux_fr.json'),
+     'cible': os.path.join(JOURNAUX, 'entrecasteaux_en.json'),
+     'champ': 'journal_entrecasteaux',
+     'de': 'français', 'vers': 'anglais',
+     'quoi': "le « Voyage de Dentrecasteaux », rédigé par M. de Rossel, "
+             "Paris, 1808, tome 1"},
     {'nom': 'hamelin_en',
      'source': os.path.join(JOURNAUX, 'baudin_fr.json'),
      'cible': os.path.join(JOURNAUX, 'baudin_en.json'),

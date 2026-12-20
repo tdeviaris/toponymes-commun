@@ -18,7 +18,7 @@ NB : Les versions françaises et anglaises ne sont pas de simples traductions, l
 - Le récit publié de Flinders, A Voyage to Terra Australis (Londres, 1814), les deux volumes
 - Le journal de bord de l'Investigator, et le journal de navigation de Flinders (transcription de la State Library of New South Wales)
 - Le journal de Hamelin, commandant du Naturaliste (voir le point 6)
-- Pour l'expédition d'Entrecasteaux : la Relation du voyage à la recherche de La Pérouse de Labillardière (Paris, an VIII), le naturaliste de la Recherche, découpée par journée ; la route et les remarques de navigation viennent, elles, des tables publiées par Rossel (voir le point 4).
+- Pour l'expédition d'Entrecasteaux : la Relation du voyage à la recherche de La Pérouse de Labillardière (Paris, an VIII), le naturaliste de la Recherche, découpée par journée ; et le Voyage de Dentrecasteaux envoyé à la recherche de La Pérouse, rédigé par M. de Rossel (Paris, 1808), tome 1, lui aussi découpé par journée : le texte est de d'Entrecasteaux jusqu'à la page 439 (début juillet 1793), de Rossel ensuite ; la route et les remarques de navigation viennent, elles, des tables publiées par Rossel (voir le point 4).
 Ces journaux existent en français et en anglais : l'une des deux versions est l'original, l'autre une traduction faite pour le site. Cite de préférence l'original, et signale qu'une citation vient d'une traduction.
 
 4. LES ROUTES DES TROIS EXPÉDITIONS, relevé par relevé, telles que la carte du site les trace :
