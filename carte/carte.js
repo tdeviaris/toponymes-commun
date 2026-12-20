@@ -3863,7 +3863,9 @@ ${MOBILE_ROUTES}            </div>
                 || Boolean(winds) || joint;
             // Un chiffre des tables que ses voisins dementent et que le recit
             // contredit : la fiche dit lequel, et pourquoi.
-            const corrige = String(props?.releve_corrige || '').trim();
+            // Le site anglais affiche la note traduite (releve_corrige_en).
+            const corrige = String((lang === 'en' && props?.releve_corrige_en)
+                || props?.releve_corrige || '').trim();
             // Position lue sur une gravure d'epoque plutot qu'observee : la
             // fiche le dit, et donne le repere date d'ou elle vient.
             const surCarte = String(props?.releve_carte || '').trim();
