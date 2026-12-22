@@ -5,6 +5,9 @@
         }
         * { box-sizing: border-box; }
         html, body { height: 100%; margin: 0; padding: 0; }
+        /* Safari sur iPhone grossit de lui-même le texte des blocs larges : une
+           fiche sans image mêlait alors deux tailles. */
+        html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
         body { 
             font-family: 'Lato', sans-serif; 
             background-color: #f4f4f4; 
