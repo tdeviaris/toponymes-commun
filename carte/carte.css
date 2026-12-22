@@ -10,6 +10,15 @@
             background-color: #f4f4f4; 
             color: #333; 
             padding-top: var(--nav-height); 
+            /* La page est fixée aux bords de l'écran visible et ne défile pas.
+               Sur iPhone, 100vh compte aussi la zone cachée par les barres du
+               navigateur : la carte dépassait, sa ligne du bas (fond, échelle,
+               sources) était masquée, et la page glissait sous le menu en
+               emportant la recherche. */
+            position: fixed;
+            inset: 0;
+            height: auto;
+            overflow: hidden;
         }
 .visually-hidden {
             position: absolute;
@@ -20,7 +29,7 @@
         }
 #map {
             width: 100%;
-            height: calc(100vh - var(--nav-height));
+            height: 100%;
         }
 
         @keyframes spin {
@@ -1446,7 +1455,7 @@
             }
         }
 
-        @media  (max-width: 768px)  {#map { height: calc(100vh - var(--nav-height)); }
+        @media  (max-width: 768px)  {
             .search-container { top: calc(var(--nav-height) + 8px); }
             .leaflet-popup {
                 width: 85vw;
