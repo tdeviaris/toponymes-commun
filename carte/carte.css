@@ -1133,11 +1133,13 @@
 
         @media  (max-width: 768px)  {
             .search-container {
+                /* Alignée sur Lieux et Route, elle s'arrête avant les boutons
+                   de zoom, qui occupent les 44 px de droite. */
                 top: 95px;
-                left: 50%;
-                transform: translateX(-50%);
-                width: calc(100% - 40px);
-                max-width: 320px;
+                left: 8px;
+                right: 52px;
+                transform: none;
+                max-width: 400px;
             }
             .layer-toggle {
                 display: none;
@@ -1165,6 +1167,11 @@
             }
             .search-count-mot,
             .search-results.sans-resultat .search-nav-button { display: none; }
+        }
+        /* Trop étroit pour loger le compteur entre Route et le zoom : il
+           passe sous le zoom et reprend la place à droite. */
+        @media (max-width: 350px) {
+            .search-results { top: 72px; right: -40px; }
         }
 
         .leaflet-popup-content-wrapper { border-radius: 5px; overflow: hidden; }
