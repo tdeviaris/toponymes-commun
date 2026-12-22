@@ -4525,6 +4525,36 @@ ${MOBILE_ROUTES}            </div>
             mobileBarre.classList.toggle('en-haut', routeVisible);
             mobilePlay.hidden = !routeVisible;
             mobileDate.hidden = !routeVisible;
+            mobileCarteDeLaRoute();
+        }
+
+        // Sur mobile, une route affichée seule amène la carte ancienne de son
+        // expédition. Zéro ou plusieurs routes : on rend le fond d'avant, sauf
+        // si le visiteur en a choisi un autre entre-temps. On n'agit que lorsque
+        // les routes cochées changent, pour respecter ce choix.
+        let routesVues = '';
+        let carteAuto = null;      // carte posée d'office, ou null
+        let carteAvantAuto = null; // celle qu'elle a remplacée, ou null
+        function mobileCarteDeLaRoute() {
+            const lignes = CFG.lignes.filter((l) => l.route && document.getElementById(l.route.id)?.checked);
+            const routes = lignes.map((l) => l.route.id).join(' ');
+            if (routes === routesVues) return;
+            routesVues = routes;
+            if (!ecranMobile.matches) return;
+
+            const nom = lignes.length === 1 && lignes[0].carte ? lignes[0].carte.nom : null;
+            const autoEnPlace = carteAuto !== null && ancienneActuelle === carteAuto;
+            if (nom && cartesAnciennes[nom]) {
+                if (!autoEnPlace) carteAvantAuto = ancienneActuelle;
+                carteAuto = nom;
+                appliquerFond(fondActuel, nom);
+                // Choix de circonstance : la prochaine visite n'en hérite pas.
+                try { localStorage.setItem('mapCarteAncienne', carteAvantAuto || ''); } catch (e) {}
+            } else {
+                carteAuto = null;
+                if (autoEnPlace) appliquerFond(fondActuel, carteAvantAuto);
+            }
+            majCasesCarte();
         }
 
         mobileCases.forEach((c) => {
