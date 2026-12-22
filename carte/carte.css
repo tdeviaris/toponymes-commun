@@ -1152,9 +1152,19 @@
                 font-size: 16px; /* Prevents iOS auto-zoom */
             }
 
+            /* Sur la ligne de Lieux et Route (.mobile-barre, 56 px plus bas que
+               la recherche), à leur droite : seul « 1/9 » y tient partout. */
             .search-results {
+                position: absolute;
+                top: 56px;
+                right: 0;
+                height: 36px;
+                box-sizing: border-box;
                 font-size: 0.8rem;
+                white-space: nowrap;
             }
+            .search-count-mot,
+            .search-results.sans-resultat .search-nav-button { display: none; }
         }
 
         .leaflet-popup-content-wrapper { border-radius: 5px; overflow: hidden; }

@@ -291,6 +291,12 @@ ${MOBILE_ROUTES}            </div>
                     // Ajouter 50px supplémentaires pour éviter le chevauchement avec le compteur d'occurrences
                     topMargin = Math.max(topMargin, overlap + 50);
                 }
+                // Sur mobile, le compteur sort du cadre de la recherche : il se
+                // range sur la ligne de Lieux et Route.
+                const compteur = searchOverlay.querySelector('.search-results.visible');
+                if (compteur) {
+                    topMargin = Math.max(topMargin, compteur.getBoundingClientRect().bottom - mapRect.top + 8);
+                }
             }
 
             const bottomOverlay = document.querySelector('.leaflet-bottom.leaflet-left');
@@ -2638,13 +2644,15 @@ ${MOBILE_ROUTES}            </div>
             updateSearchUI();
 
             if (searchResults.length > 0) {
+                // Au doigt, le clavier resté ouvert cacherait la fiche trouvée.
+                if (window.matchMedia('(pointer: coarse)').matches) searchInput.blur();
                 focusOnResult(0);
             } else {
                 // Afficher "Pas d'occurrences" pendant 1 seconde puis effacer
                 const trans = translations[getCurrentLanguage()] || {};
                 const noResultsText = trans['search-no-results'] || 'No occurrences';
                 searchCount.textContent = noResultsText;
-                searchResultsDiv.classList.add('visible');
+                searchResultsDiv.classList.add('visible', 'sans-resultat');
 
                 setTimeout(() => {
                     searchResultsDiv.classList.remove('visible');
@@ -2663,14 +2671,19 @@ ${MOBILE_ROUTES}            </div>
                 ? trans['search-count-singular'] || 'occurrence'
                 : trans['search-count-plural'] || 'occurrences';
 
-            let displayText = `${count} ${occurrenceText}`;
+            let displayText = `${count}`;
             if (count > 0) {
                 const currentNum = currentSearchIndex + 1;
                 const totalNum = count.toString().padStart(3, ' ');
-                displayText = `${currentNum}/${totalNum.trim()} ${occurrenceText}`;
+                displayText = `${currentNum}/${totalNum.trim()}`;
             }
 
-            searchCount.textContent = displayText;
+            // Le mot est à part : la feuille de style le retire sur mobile.
+            const mot = document.createElement('span');
+            mot.className = 'search-count-mot';
+            mot.textContent = ` ${occurrenceText}`;
+            searchCount.replaceChildren(displayText, mot);
+            searchResultsDiv.classList.remove('sans-resultat');
             searchResultsDiv.classList.toggle('visible', count > 0);
 
             searchPrev.disabled = count === 0 || currentSearchIndex === 0;
