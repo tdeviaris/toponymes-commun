@@ -28,6 +28,11 @@ son dossier `commun/`.
   l'objet du courriel nomme le site d'origine), `instructions.js` (consignes du modèle, lues aussi par
   les scripts `rag/` du site French). Chaque site les réexporte depuis son `api/` :
   `export { default } from '../commun/api/responses-chat.js';`
+  `garde.js` leur sert d'entrée : seules les pages des deux sites (ou de l'hôte qui répond) sont servies, et le
+  rythme est limité — 30 questions par visiteur en 10 minutes, 200 par heure en tout ; 5 messages par visiteur en
+  15 minutes. Ces compteurs vivent dans la mémoire de chaque instance : ils freinent un abus sans l'interdire. La
+  limite ferme se règle hors du code, au pare-feu Vercel (règle « Rate Limit » sur `/api/responses-chat`, pour
+  chaque site) et dans le plafond de dépense du projet OpenAI.
 - `scripts/` : à lancer depuis la racine du site (chaque outil traite les données du dossier courant et
   ignore les fichiers que ce site n'a pas) — `serveur_local.mjs` (`npm run dev`), `littoral.py`,
   `controle_littoral.py`, `contournements.py`, `renfloue.py` (routes et trait de côte), `traduit_journaux.py`,

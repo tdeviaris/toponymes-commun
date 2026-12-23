@@ -1056,6 +1056,18 @@ function onOpen() {
 
 const CONTACT_SHEET_NAME = 'Contacts';
 
+/**
+ * Le texte d'un visiteur, sans qu'il puisse devenir une formule.
+ *
+ * appendRow lit « =… » comme une formule, et cet onglet partage le classeur
+ * avec les toponymes. L'apostrophe de tête force la lecture en texte ; une
+ * valeur qui en porte déjà une (posée par /api/contact) reste telle quelle.
+ */
+function neutraliseFormule(valeur) {
+  const texte = String(valeur || '');
+  return /^\s*[=+\-@]/.test(texte) ? "'" + texte : texte;
+}
+
 function doPost(e) {
   try {
     const data = JSON.parse(e.postData.contents);
@@ -1072,12 +1084,12 @@ function doPost(e) {
     }
 
     sheet.appendRow([
-      data.timestamp || new Date().toISOString(),
-      data.type || '',
-      data.name || '',
-      data.email || '',
-      data.subject || '',
-      data.message || '',
+      neutraliseFormule(data.timestamp || new Date().toISOString()),
+      neutraliseFormule(data.type),
+      neutraliseFormule(data.name),
+      neutraliseFormule(data.email),
+      neutraliseFormule(data.subject),
+      neutraliseFormule(data.message),
     ]);
 
     return ContentService

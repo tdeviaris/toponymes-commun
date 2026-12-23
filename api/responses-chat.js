@@ -3,23 +3,31 @@
 // Migration Assistants API -> Responses API (streaming SSE + file_search)
 
 import OpenAI from 'openai';
+import { adresseClient, creeLimiteur, origineAutorisee } from './garde.js';
 import { TOPONYMES_INSTRUCTIONS } from './instructions.js';
 
-const ALLOWED_ORIGINS = [
-  'https://french-names-australia.vercel.app',
-  'https://www.frenchplacenames.au',
-  'https://frenchplacenames.au',
-  'https://www.frenchplacenames.com',
-  'https://frenchplacenames.com',
-  'https://flinders-place-names.vercel.app',
-  'https://www.flindersplacenames.au',
-  'https://flindersplacenames.au',
-];
+// Une question tient en une phrase ou deux ; deux mille signes laissent coller
+// un passage de journal. La plus longue reponse du banc du 28/11/2026 fait 713
+// jetons, raisonnement compris.
+const QUESTION_MAX = 2000;
+const REPONSE_MAX_JETONS = 4000;
+
+// Trente questions par visiteur : une salle entiere partage parfois la meme
+// adresse. Le plafond commun borne la depense quand les adresses changent sans
+// cesse ; une question coute environ trois centimes.
+const limiteVisiteur = creeLimiteur({ fenetreMs: 10 * 60 * 1000, max: 30 });
+const limiteCommune = creeLimiteur({ fenetreMs: 60 * 60 * 1000, max: 200 });
+
+const IDENTIFIANT_REPONSE = /^resp_[A-Za-z0-9_-]{10,200}$/;
 
 export default async function handler(req, res) {
-  const origin = req.headers.origin;
-  const corsOrigin = ALLOWED_ORIGINS.includes(origin) ? origin : ALLOWED_ORIGINS[0];
-  res.setHeader('Access-Control-Allow-Origin', corsOrigin);
+  const origine = origineAutorisee(req);
+  if (!origine) {
+    res.status(403).json({ error: 'Forbidden origin' });
+    return;
+  }
+  res.setHeader('Access-Control-Allow-Origin', origine);
+  res.setHeader('Vary', 'Origin');
   res.setHeader('Access-Control-Allow-Methods', 'POST, OPTIONS');
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
 
@@ -37,8 +45,13 @@ export default async function handler(req, res) {
   try {
     const { message, responseId = null, language = 'en' } = req.body || {};
 
-    if (!message) {
+    if (typeof message !== 'string' || !message.trim()) {
       res.status(400).json({ error: 'Message is required' });
+      return;
+    }
+
+    if (message.length > QUESTION_MAX) {
+      res.status(400).json({ error: `Message too long (${QUESTION_MAX} characters at most)` });
       return;
     }
 
@@ -54,6 +67,12 @@ export default async function handler(req, res) {
       res.status(500).json({
         error: 'VECTOR_STORE_ID not configured. Run responses/setup-vector-store.js then set it on Vercel.',
       });
+      return;
+    }
+
+    if (!limiteVisiteur(adresseClient(req)) || !limiteCommune('tous')) {
+      res.setHeader('Retry-After', '600');
+      res.status(429).json({ error: 'Too many questions, please try again in a few minutes' });
       return;
     }
 
@@ -79,7 +98,8 @@ export default async function handler(req, res) {
       model: 'gpt-6.1-terra',
       instructions: TOPONYMES_INSTRUCTIONS,
       input: messageWithLanguage,
-      previous_response_id: responseId,
+      previous_response_id: IDENTIFIANT_REPONSE.test(responseId) ? responseId : null,
+      max_output_tokens: REPONSE_MAX_JETONS,
       store: true,
       // Un effort plus soutenu n'améliore pas les réponses ici, et allonge la
       // queue de distribution : jusqu'à douze secondes de silence initial.
@@ -123,7 +143,7 @@ export default async function handler(req, res) {
 
     stream.on('error', (error) => {
       console.error('Stream error:', error);
-      res.write(`data: ${JSON.stringify({ error: error.message })}\n\n`);
+      res.write(`data: ${JSON.stringify({ error: 'Internal server error' })}\n\n`);
     });
 
     const finale = await stream.finalResponse();
@@ -139,11 +159,11 @@ export default async function handler(req, res) {
     console.error('Server error:', error);
 
     if (!res.headersSent) {
-      res.status(500).json({ error: 'Internal server error', message: error?.message });
+      res.status(500).json({ error: 'Internal server error' });
       return;
     }
 
-    res.write(`data: ${JSON.stringify({ error: error?.message || 'Internal server error' })}\n\n`);
+    res.write(`data: ${JSON.stringify({ error: 'Internal server error' })}\n\n`);
     res.write('data: [DONE]\n\n');
     res.end();
   }

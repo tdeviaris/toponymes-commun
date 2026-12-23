@@ -9,82 +9,40 @@
 //   CONTACT_TO_EMAIL       — destinataire
 //   GOOGLE_SHEET_WEBHOOK   — URL du Google Apps Script Web App déployé sur la feuille
 
-const ALLOWED_ORIGINS = new Set([
-  'https://french-names-australia.vercel.app',
-  'https://www.frenchplacenames.au',
-  'https://frenchplacenames.au',
-  'https://www.frenchplacenames.com',
-  'https://frenchplacenames.com',
-  'https://flinders-place-names.vercel.app',
-  'https://www.flindersplacenames.au',
-  'https://flindersplacenames.au',
+import { adresseClient, creeLimiteur, origineAutorisee } from './garde.js';
+
+const limiteVisiteur = creeLimiteur({ fenetreMs: 15 * 60 * 1000, max: 5 });
+
+const TYPES_DE_DEMANDE = new Map([
+  ['contact', 'Prise de contact'],
+  ['improvement', "Demande d'amélioration"],
+  ['correction', 'Demande de correction'],
 ]);
 
-const RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
-const RATE_LIMIT_MAX_SUBMISSIONS = 5;
-const rateLimitStore = new Map();
+// Les memes longueurs que les champs de contact.html.
+const LONGUEURS = { name: 200, email: 254, subject: 200, message: 5000 };
+const ADRESSE_EMAIL = /^[^\s@<>"(),;:\\]+@[^\s@<>"(),;:\\]+\.[^\s@<>"(),;:\\]+$/;
 
-function normalizeOrigin(value) {
-  if (!value) return null;
-  try {
-    return new URL(value).origin;
-  } catch {
-    return null;
-  }
-}
+const echappeHtml = (texte) => texte
+  .replace(/&/g, '&amp;')
+  .replace(/</g, '&lt;')
+  .replace(/>/g, '&gt;')
+  .replace(/"/g, '&quot;')
+  .replace(/'/g, '&#39;');
 
-function getAllowedRequestOrigin(req) {
-  const origin = normalizeOrigin(req.headers.origin);
-  if (origin && ALLOWED_ORIGINS.has(origin)) {
-    return origin;
-  }
-
-  const refererOrigin = normalizeOrigin(req.headers.referer);
-  if (refererOrigin && ALLOWED_ORIGINS.has(refererOrigin)) {
-    return refererOrigin;
-  }
-
-  return null;
-}
+// Google Sheets execute une cellule qui commence par l'un de ces signes ;
+// l'apostrophe de tete la fait lire comme du texte. doPost, dans
+// Toponyms_update.gs, prend la meme precaution.
+const neutraliseFormule = (texte) => (/^\s*[=+\-@]/.test(texte) ? `'${texte}` : texte);
 
 // Le site d'ou vient le message, pour l'objet et l'en-tete du courriel.
 function nomDuSite(req) {
-  const origine = getAllowedRequestOrigin(req) || '';
+  const origine = origineAutorisee(req) || '';
   return origine.includes('flinders') ? 'Flinders Place Names' : 'French Place Names';
 }
 
-function getClientIp(req) {
-  const forwardedFor = req.headers['x-forwarded-for'];
-  if (typeof forwardedFor === 'string' && forwardedFor.trim()) {
-    return forwardedFor.split(',')[0].trim();
-  }
-  return req.socket?.remoteAddress || 'unknown';
-}
-
-function consumeRateLimit(ip) {
-  const now = Date.now();
-
-  for (const [key, timestamps] of rateLimitStore.entries()) {
-    const recent = timestamps.filter((ts) => now - ts < RATE_LIMIT_WINDOW_MS);
-    if (recent.length > 0) {
-      rateLimitStore.set(key, recent);
-    } else {
-      rateLimitStore.delete(key);
-    }
-  }
-
-  const timestamps = rateLimitStore.get(ip) || [];
-  if (timestamps.length >= RATE_LIMIT_MAX_SUBMISSIONS) {
-    return false;
-  }
-
-  timestamps.push(now);
-  rateLimitStore.set(ip, timestamps);
-  return true;
-}
-
 export default async function handler(req, res) {
-  const allowedOrigin = getAllowedRequestOrigin(req);
+  const allowedOrigin = origineAutorisee(req);
 
   // CORS
   if (allowedOrigin) {
@@ -115,14 +73,13 @@ export default async function handler(req, res) {
     return res.status(403).json({ error: 'Cross-site requests are not allowed' });
   }
 
-  const clientIp = getClientIp(req);
-  if (!consumeRateLimit(clientIp)) {
+  if (!limiteVisiteur(adresseClient(req))) {
     return res.status(429).json({
       error: 'Trop de demandes envoyées. Merci de réessayer plus tard.',
     });
   }
 
-  const { type, name, email, subject, message, website, human } = req.body || {};
+  const { type, website, human } = req.body || {};
 
   // Anti-spam : honeypot (un bot aura rempli ce champ)
   if (website) {
@@ -130,29 +87,31 @@ export default async function handler(req, res) {
   }
 
   // Validation
+  const champs = {};
+  for (const [nom, longueur] of Object.entries(LONGUEURS)) {
+    const valeur = req.body?.[nom] ?? '';
+    if (typeof valeur !== 'string' || valeur.length > longueur) {
+      return res.status(400).json({ error: `Champ ${nom} invalide ou trop long.` });
+    }
+    champs[nom] = valeur.trim();
+  }
+  const { name, email, message } = champs;
+  const subject = champs.subject.replace(/\s+/g, ' '); // un objet tient sur une ligne
+
   if (!type || !email) {
     return res.status(400).json({ error: 'Les champs type et email sont obligatoires.' });
   }
-  const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-  if (!emailRegex.test(email)) {
+  const typeLabel = TYPES_DE_DEMANDE.get(type);
+  if (!typeLabel) {
+    return res.status(400).json({ error: 'Type de demande inconnu.' });
+  }
+  if (!ADRESSE_EMAIL.test(email)) {
     return res.status(400).json({ error: 'Adresse email invalide.' });
   }
   if (human !== true) {
     return res.status(400).json({ error: 'Confirmation humaine manquante.' });
   }
-  if (typeof subject === 'string' && subject.length > 200) {
-    return res.status(400).json({ error: 'Objet trop long.' });
-  }
-  if (typeof message === 'string' && message.length > 5000) {
-    return res.status(400).json({ error: 'Message trop long.' });
-  }
 
-  const typeLabels = {
-    contact:     'Prise de contact',
-    improvement: "Demande d'amélioration",
-    correction:  'Demande de correction',
-  };
-  const typeLabel = typeLabels[type] || type;
   const timestamp = new Date().toISOString();
 
   const errors = [];
@@ -176,11 +135,11 @@ export default async function handler(req, res) {
         </td></tr>
         <tr><td style="padding:10px 18px;font-weight:bold;width:160px">Date</td><td style="padding:10px 18px">${timestamp}</td></tr>
         <tr style="background:#f4f8ff"><td style="padding:10px 18px;font-weight:bold">Type</td><td style="padding:10px 18px">${typeLabel}</td></tr>
-        <tr><td style="padding:10px 18px;font-weight:bold">Nom</td><td style="padding:10px 18px">${name || '—'}</td></tr>
-        <tr style="background:#f4f8ff"><td style="padding:10px 18px;font-weight:bold">Email</td><td style="padding:10px 18px"><a href="mailto:${email}">${email}</a></td></tr>
-        <tr><td style="padding:10px 18px;font-weight:bold">Objet</td><td style="padding:10px 18px">${subject || '—'}</td></tr>
+        <tr><td style="padding:10px 18px;font-weight:bold">Nom</td><td style="padding:10px 18px">${echappeHtml(name) || '—'}</td></tr>
+        <tr style="background:#f4f8ff"><td style="padding:10px 18px;font-weight:bold">Email</td><td style="padding:10px 18px"><a href="mailto:${echappeHtml(email)}">${echappeHtml(email)}</a></td></tr>
+        <tr><td style="padding:10px 18px;font-weight:bold">Objet</td><td style="padding:10px 18px">${echappeHtml(subject) || '—'}</td></tr>
         <tr style="background:#f4f8ff;vertical-align:top"><td style="padding:10px 18px;font-weight:bold">Message</td>
-          <td style="padding:10px 18px">${message ? message.replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/\n+/g,' ') : '—'}</td></tr>
+          <td style="padding:10px 18px">${echappeHtml(message).replace(/\n+/g, ' ') || '—'}</td></tr>
       </table>`;
 
     try {
@@ -225,10 +184,10 @@ export default async function handler(req, res) {
         body: JSON.stringify({
           timestamp,
           type: typeLabel,
-          name:    name    || '',
-          email,
-          subject: subject || '',
-          message: message || '',
+          name: neutraliseFormule(name),
+          email: neutraliseFormule(email),
+          subject: neutraliseFormule(subject),
+          message: neutraliseFormule(message),
         }),
       });
       if (!sheetRes.ok) {
@@ -246,7 +205,7 @@ export default async function handler(req, res) {
     // On renvoie quand même 200 si au moins l'email OU la sheet a réussi
     const totalActions = (resendKey && fromEmail ? 1 : 0) + (sheetWebhook ? 1 : 0);
     if (errors.length >= totalActions) {
-      return res.status(500).json({ error: 'Échec de l\'envoi.', details: errors });
+      return res.status(500).json({ error: 'Échec de l\'envoi.' });
     }
   }
 

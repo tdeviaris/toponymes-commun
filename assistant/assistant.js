@@ -35,6 +35,7 @@
                             placeholder="Ask your question..."
                             data-i18n-placeholder="expert-input-placeholder"
                             autocomplete="off"
+                            maxlength="2000"
                         >
                         <button type="submit" class="chat-send-button" id="send-button" aria-label="Send">
                             <!-- Icones injectées via JS -->
@@ -943,7 +944,9 @@
 
             // Restaurer les liens
             placeholders.forEach((html, idx) => {
-                safe = safe.replace(token(idx), html);
+                // Par une fonction : dans une chaine de remplacement, un « $` »
+                // venu du texte recopierait le HTML qui precede.
+                safe = safe.replace(token(idx), () => html);
             });
 
             return safe;
@@ -1483,7 +1486,9 @@ ${corps.innerHTML}
                 });
 
                 if (!response.ok) {
-                    throw new Error(`HTTP error! status: ${response.status}`);
+                    const echec = new Error(`HTTP error! status: ${response.status}`);
+                    echec.status = response.status;
+                    throw echec;
                 }
 
                 // Masquer l'indicateur de frappe
@@ -1563,7 +1568,16 @@ ${corps.innerHTML}
                 console.error('Error:', error);
                 hideTypingIndicator();
                 if (error.name !== 'AbortError') {
-                    showError('Error: Unable to reach the AI assistant. Please try again later.');
+                    const fr = (localStorage.getItem('language') || 'en') === 'fr';
+                    if (error.status === 429) {
+                        showError(fr
+                            ? 'Trop de questions en peu de temps. Merci de réessayer dans quelques minutes.'
+                            : 'Too many questions in a short time. Please try again in a few minutes.');
+                    } else {
+                        showError(fr
+                            ? "L'assistant est injoignable pour le moment. Merci de réessayer plus tard."
+                            : 'Unable to reach the AI assistant. Please try again later.');
+                    }
                 }
             } finally {
                 clearSlowResponseNote();
