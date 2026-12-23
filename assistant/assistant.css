@@ -464,6 +464,16 @@
             .chat-input {
                 font-size: 16px;
             }
+            /* Les deux liens restent côte à côte, même avec les libellés français, plus longs. */
+            .chat-actions {
+                justify-content: space-evenly;
+                gap: 0 12px;
+            }
+            .chat-reset-button {
+                padding: 4px 0;
+                font-size: clamp(0.7rem, 3.2vw, 0.85rem);
+                white-space: nowrap;
+            }
             .expert-header h1 { font-size: 1.5rem; }
             .expert-header p { font-size: 0.95rem; }
             .message-content { max-width: 90%; }
