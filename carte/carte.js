@@ -6243,6 +6243,64 @@ ${MOBILE_ROUTES}            </div>
             });
         };
 
+        // ---------------------------------------------------------------
+        //  Toucher au doigt. Un point de route fait 8 px de large et une
+        //  épingle 25, quand un doigt en demande une quarantaine. Agrandir
+        //  chaque point les ferait se recouvrir, et le dernier dessiné
+        //  répondrait à la place du bon : un toucher tombé à côté ouvre
+        //  plutôt la fiche du point le plus proche. La souris n'est pas
+        //  concernée.
+        // ---------------------------------------------------------------
+        const MARGE_TACTILE = 18;       // px acceptés autour du dessin d'un point
+        const GLISSE_TACTILE = 10;      // px en deçà desquels le doigt n'a pas glissé
+        const GLISSE_SOURIS = L.Draggable.prototype.options.clickTolerance;
+        let auDoigt = false;
+
+        map.getContainer().addEventListener('pointerdown', (e) => {
+            auDoigt = e.pointerType === 'touch';
+            // Leaflet prend tout écart de 3 px pour un déplacement de la carte
+            // et annule le clic : un doigt bouge toujours un peu plus.
+            const glissement = map.dragging._draggable;
+            if (glissement) {
+                glissement.options.clickTolerance = auDoigt ? GLISSE_TACTILE : GLISSE_SOURIS;
+            }
+        }, true);
+
+        // Distance, en pixels, du doigt au bord du point dessiné.
+        const ecartAuPoint = (marker, doigt) => {
+            const p = map.latLngToContainerPoint(marker.getLatLng());
+            if (marker.__isParcoursPoint) {
+                return Math.max(0, doigt.distanceTo(p) - marker.getRadius());
+            }
+            const { iconSize, iconAnchor } = marker.options.icon.options;
+            const gauche = p.x - iconAnchor[0];
+            const haut = p.y - iconAnchor[1];
+            return Math.hypot(
+                Math.max(gauche - doigt.x, 0, doigt.x - gauche - iconSize[0]),
+                Math.max(haut - doigt.y, 0, doigt.y - haut - iconSize[1])
+            );
+        };
+
+        // La carte ne reçoit que les touchers qui n'ont atteint aucun point.
+        map.on('click', (e) => {
+            if (!auDoigt || e.originalEvent.target.closest('.leaflet-control')) return;
+            const doigt = map.mouseEventToContainerPoint(e.originalEvent);
+            let choisi = null;
+            let ecart = MARGE_TACTILE;
+            [...allMarkers, ...Object.values(parcoursPoints).flat()].forEach((marker) => {
+                if (!map.hasLayer(marker)) return;
+                const d = ecartAuPoint(marker, doigt);
+                // À égalité, le dernier : c'est celui dessiné par-dessus.
+                if (d <= ecart) {
+                    choisi = marker;
+                    ecart = d;
+                }
+            });
+            if (choisi) {
+                choisi.fire('click', { latlng: choisi.getLatLng(), originalEvent: e.originalEvent });
+            }
+        });
+
         const loadExpedition = async (cfg) => {
             const normalize = (places) => places.filter(cfg.filtre || (() => true)).map((p) => {
                 const repaired = repairPlaceEncoding(p);
