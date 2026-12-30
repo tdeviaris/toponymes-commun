@@ -2086,16 +2086,7 @@ ${MOBILE_ROUTES}            </div>
         };
 
         const enhancePopupImagesWithAvif = (() => {
-            const avifCache = new Map(); // avifSrc → Promise<boolean>
-            const hasAvif = (avifSrc) => {
-                if (!avifCache.has(avifSrc)) {
-                    avifCache.set(avifSrc, fetch(avifSrc, { method: 'HEAD' })
-                        .then(r => r.ok).catch(() => false));
-                }
-                return avifCache.get(avifSrc);
-            };
-
-            return async (popupEl) => {
+            return (popupEl) => {
                 if (!popupEl) return;
                 for (const img of popupEl.querySelectorAll('img[src]')) {
                     const src = img.getAttribute('src');
@@ -2106,7 +2097,9 @@ ${MOBILE_ROUTES}            </div>
                     // L'apercu suit la planche reellement servie : une planche
                     // mutualisee n'a pas d'apercu a son ancien nom.
                     const avifSrc = aliasTelecharg(src.replace(/\.jpg$/i, '.avif'));
-                    if (!(await hasAvif(avifSrc))) continue;
+                    // La liste des apercus est connue d'avance : la fiche ne
+                    // demande plus au serveur, image par image, s'il en a un.
+                    if (!imgAvif.has(avifSrc.replace(/^img_telecharg\//, ''))) continue;
 
                     const parent = img.parentNode;
                     if (!parent) continue;
@@ -3198,6 +3191,17 @@ ${MOBILE_ROUTES}            </div>
         // prend le relais comme pour toute image absente.
         let imgAlias = {};
         let imgSources = {};
+        // Les apercus AVIF presents dans img_telecharg/. La liste est dressee par
+        // scripts/liste_avif.py, et un test verifie qu'elle suit le dossier.
+        let imgAvif = new Set();
+        const chargeImgAvif = async () => {
+            try {
+                const r = await fetch('data/img_avif.json', { cache: 'no-cache' });
+                if (r.ok) imgAvif = new Set(await r.json());
+            } catch (err) {
+                // Sans la liste, la fiche montre le JPEG, comme avant l'AVIF.
+            }
+        };
         const chargeImgAlias = async () => {
             try {
                 const r = await fetch('data/img_alias.json', { cache: 'no-cache' });
@@ -6366,7 +6370,7 @@ ${MOBILE_ROUTES}            </div>
         (async () => {
             try {
                 // La table d'alias des planches, avant toute fiche.
-                await Promise.all([chargeImgAlias(), chargeImgSources()]);
+                await Promise.all([chargeImgAlias(), chargeImgSources(), chargeImgAvif()]);
                 popupItalicsByCode = await loadJsonFile('data/popup_italics.json') || Object.create(null);
                 // Toutes les expeditions declarees, dans l'ordre du registre.
                 const lots = [];
