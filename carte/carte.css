@@ -1177,6 +1177,12 @@
             .search-results { top: 72px; right: -40px; }
         }
 
+        /* La fiche se compose cachee, le temps que la carte se place ; le fondu
+           de Leaflet joue ensuite, quand la classe est retiree. */
+        .leaflet-popup.fiche-en-attente {
+            visibility: hidden !important;
+            opacity: 0 !important;
+        }
         .leaflet-popup-content-wrapper { border-radius: 5px; overflow: hidden; }
         .leaflet-popup-content {
             font-size: 0.9rem;

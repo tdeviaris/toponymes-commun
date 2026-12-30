@@ -660,33 +660,13 @@ ${MOBILE_ROUTES}            </div>
         // Le fond n'est plus changé qu'à partir du sélecteur, qui tient l'état
         // à jour lui-même : plus besoin de le resynchroniser sur les couches.
 
-        const enforcePopupMaxHeight = (popup, callback) => {
-            const scheduleCallback = () => {
-                if (callback) {
-                    requestAnimationFrame(() => callback(popup));
-                }
-            };
-
-            if (!popup) {
-                scheduleCallback();
-                return;
-            }
-
-            const mapContainer = map.getContainer();
-            if (!mapContainer) {
-                scheduleCallback();
-                return;
-            }
-
+        // Ramene la fiche a la hauteur que la carte peut lui laisser. Le calcul
+        // est immediat : la fiche n'est jamais montree a sa hauteur brute.
+        const borneHauteurFiche = (popup) => {
             const popupElement = popup.getElement();
-            if (!popupElement) {
-                scheduleCallback();
-                return;
-            }
-
-            const contentElement = popupElement.querySelector('.leaflet-popup-content');
-            if (!contentElement) {
-                scheduleCallback();
+            const contentElement = popupElement?.querySelector('.leaflet-popup-content');
+            const mapHeight = map.getContainer().clientHeight;
+            if (!contentElement || !mapHeight) {
                 return;
             }
 
@@ -694,47 +674,36 @@ ${MOBILE_ROUTES}            </div>
             contentElement.style.maxHeight = '';
             contentElement.style.overflowY = '';
 
-            requestAnimationFrame(() => {
-                const refreshedPopup = popup.getElement();
-                const refreshedContent = refreshedPopup?.querySelector('.leaflet-popup-content');
-                const currentMapHeight = mapContainer.clientHeight;
+            const { top, bottom } = getPopupOverlayMargins();
+            const availableHeight = Math.max(120, mapHeight - top - bottom);
+            const ratioHeight = Math.floor(mapHeight * popupHeightRatio);
+            const maxPopupHeight = Math.max(120, Math.min(ratioHeight, availableHeight));
+            const popupHeight = popupElement.offsetHeight;
 
-                if (!refreshedPopup || !refreshedContent || !currentMapHeight) {
-                    scheduleCallback();
-                    return;
-                }
-
-                const { top: dynamicTopMargin, bottom: dynamicBottomMargin } = getPopupOverlayMargins();
-                const availableHeight = Math.max(120, currentMapHeight - dynamicTopMargin - dynamicBottomMargin);
-                const ratioHeight = Math.floor(currentMapHeight * popupHeightRatio);
-                const maxPopupHeight = Math.max(120, Math.min(ratioHeight || availableHeight, availableHeight));
-                if (!maxPopupHeight) {
-                    scheduleCallback();
-                    return;
-                }
-
-                const nonContentHeight = refreshedPopup.offsetHeight - refreshedContent.offsetHeight;
-                const allowedContentHeight = Math.max(120, maxPopupHeight - nonContentHeight);
-
-                if (refreshedPopup.offsetHeight > maxPopupHeight && allowedContentHeight > 0) {
-                    refreshedContent.style.maxHeight = `${allowedContentHeight}px`;
-                    refreshedContent.style.overflowY = 'auto';
-                    refreshedContent.classList.add('has-scrollbar');
-                }
-
-                scheduleCallback();
-            });
+            if (popupHeight > maxPopupHeight) {
+                const nonContentHeight = popupHeight - contentElement.offsetHeight;
+                contentElement.style.maxHeight = `${Math.max(120, maxPopupHeight - nonContentHeight)}px`;
+                contentElement.style.overflowY = 'auto';
+                contentElement.classList.add('has-scrollbar');
+            }
         };
 
         map.on('resize', () => {
-            const activePopup = map._popup;
-            if (!activePopup) {
+            const popup = map._popup;
+            if (!popup?.isOpen()) {
                 return;
             }
-            if (typeof activePopup.update === 'function') {
-                activePopup.update();
+            if (popup._source?.__isParcoursPoint) {
+                popup.update();
+                borneHauteurFiche(popup);
+                volVersFiche(popup);
+            } else if (ouvertureFiche) {
+                // Encore en preparation : tout est a recalculer.
+                ouvreFicheEnPlace(popup);
+            } else {
+                dimensionneFiche(popup);
+                volVersFiche(popup);
             }
-            enforcePopupMaxHeight(activePopup, adjustPopupView);
         });
 
         // Animation pour attirer l'attention sur les images dans les popups
@@ -1741,60 +1710,148 @@ ${MOBILE_ROUTES}            </div>
             }
         });
 
-        const adjustPopupView = (popup, attempt = 0) => {
-            const marker = popup._source;
-            if (!marker) {
-                return;
-            }
+        // ---------------------------------------------------------------
+        //  Ouverture d'une fiche de lieu. Elle est composee cachee, mise a
+        //  sa taille definitive, la carte vole jusqu'a l'endroit voulu, et
+        //  la fiche ne parait qu'une fois tout en place.
+        // ---------------------------------------------------------------
+        const DUREE_VOL = 0.45;                 // secondes
+        const ATTENTE_IMAGE = 900;              // ms laissees a l'image, depuis l'ouverture
+        const PROPORTIONS_PAR_DEFAUT = '4 / 5'; // un portrait, le cas le plus courant
+        let ouvertureFiche = null;              // l'ouverture en cours, ou null
 
-            const targetLatLng = marker.getLatLng();
-            const targetZoom = Math.max(map.getZoom(), focusZoomLevel);
+        const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+        // Largeur, hauteur et ancrage de la fiche. popup.update() ferait de
+        // meme, mais en refaisant le contenu : l'image repartirait de zero.
+        const dimensionneFiche = (popup) => {
+            const el = popup.getElement();
+            el.classList.toggle('popup-has-image', !!el.querySelector('.popup-image-wrapper'));
+            popup._updateLayout();
+            borneHauteurFiche(popup);
+            popup._updatePosition();
+        };
+
+        // Ou centrer la carte pour que la fiche tienne entre la recherche et
+        // la barre du bas, et a quel zoom.
+        const cadrageFiche = (popup) => {
+            const latLng = popup._source.getLatLng();
+            const zoom = Math.max(map.getZoom(), focusZoomLevel);
             const popupElement = popup.getElement();
-
-            if (!popupElement && attempt < 5) {
-                requestAnimationFrame(() => adjustPopupView(popup, attempt + 1));
-                return;
+            const popupHeight = popupElement.offsetHeight;
+            const anchorHeight = popupElement.querySelector('.leaflet-popup-tip')?.offsetHeight || 0;
+            const mapHeight = map.getSize().y;
+            if (!popupHeight || !mapHeight) {
+                return { centre: latLng, zoom };
             }
 
-            const mapSize = map.getSize();
-            const markerPixel = map.project(targetLatLng, targetZoom);
-            let centerLatLng = targetLatLng;
+            const { top, bottom } = getPopupOverlayMargins();
+            const usableHeight = Math.max(0, mapHeight - top - bottom);
+            const minMarkerY = popupHeight - anchorHeight + top;
+            const maxMarkerY = mapHeight - bottom - anchorHeight;
+            let markerY = top + (usableHeight / 2) + (popupHeight / 2) - anchorHeight;
+            if (minMarkerY <= maxMarkerY) {
+                markerY = Math.min(Math.max(markerY, minMarkerY), maxMarkerY);
+            }
 
-            if (popupElement && mapSize) {
-                const popupHeight = popupElement.offsetHeight;
-                const anchorHeight = popupElement.querySelector('.leaflet-popup-tip')?.offsetHeight || 0;
+            const markerPixel = map.project(latLng, zoom);
+            const centre = map.unproject([markerPixel.x, markerPixel.y + (mapHeight / 2) - markerY], zoom);
+            return { centre, zoom };
+        };
 
-                if (popupHeight && mapSize.y) {
-                    const { top: dynamicTopMargin, bottom: dynamicBottomMargin } = getPopupOverlayMargins();
-                    const usableHeight = Math.max(0, mapSize.y - dynamicTopMargin - dynamicBottomMargin);
-                    const centerLine = dynamicTopMargin + (usableHeight / 2);
+        // Deplace la carte ; la promesse est tenue a l'arrivee. Un vol
+        // interrompu (carte saisie, onglet cache) n'arrive jamais : le
+        // minuteur prend alors le relais.
+        const volVersFiche = (popup) => new Promise((resolve) => {
+            const { centre, zoom } = cadrageFiche(popup);
+            const arrivee = () => map.getZoom() === zoom
+                && map.latLngToContainerPoint(centre).distanceTo(map.getSize().divideBy(2)) < 1;
+            if (arrivee()) {
+                resolve();
+                return;
+            }
+            const termine = () => {
+                clearTimeout(minuteur);
+                map.off('moveend', verifie);
+                resolve();
+            };
+            const verifie = () => { if (arrivee()) termine(); };
+            const minuteur = setTimeout(termine, DUREE_VOL * 1000 + 300);
+            map.on('moveend', verifie);
+            map.flyTo(centre, zoom, { duration: DUREE_VOL, easeLinearity: 0.2 });
+        });
 
-                    const baseMarkerY = centerLine + (popupHeight / 2) - anchorHeight;
-                    const minMarkerY = popupHeight - anchorHeight + dynamicTopMargin;
-                    const maxMarkerY = mapSize.y - dynamicBottomMargin - anchorHeight;
+        // Une image dit sa taille des ses premiers octets, bien avant d'etre
+        // entiere. Rend false si elle tarde ou si toutes ses adresses echouent.
+        const attendDimensions = async (img) => {
+            const limite = Date.now() + ATTENTE_IMAGE;
+            while (!img.naturalWidth) {
+                const perdue = img.complete && !img.dataset.secours;
+                if (perdue || Date.now() > limite) return false;
+                await pause(16);
+            }
+            return true;
+        };
 
-                    let desiredMarkerY = baseMarkerY;
-                    if (Number.isFinite(minMarkerY) && Number.isFinite(maxMarkerY) && minMarkerY <= maxMarkerY) {
-                        desiredMarkerY = Math.min(Math.max(desiredMarkerY, minMarkerY), maxMarkerY);
-                    }
+        // Reserve a l'illustration la place qu'elle prendra : ni son arrivee
+        // ni le passage de l'apercu a la planche ne bougent plus la fiche.
+        const reservePlaceImage = async (img, popupElement) => {
+            const proportions = () => `${img.naturalWidth} / ${img.naturalHeight}`;
+            if (await attendDimensions(img)) {
+                img.style.aspectRatio = proportions();
+                return;
+            }
+            if (img.complete) return;   // introuvable : rien a reserver
+            img.style.aspectRatio = PROPORTIONS_PAR_DEFAUT;
+            img.addEventListener('load', () => {
+                // Les vraies proportions, sauf si la fiche devait en changer de taille.
+                const hauteur = popupElement.offsetHeight;
+                img.style.aspectRatio = proportions();
+                if (popupElement.offsetHeight !== hauteur) {
+                    img.style.aspectRatio = PROPORTIONS_PAR_DEFAUT;
+                }
+            }, { once: true });
+        };
 
-                    const centerPixel = [
-                        markerPixel.x,
-                        markerPixel.y + (mapSize.y / 2) - desiredMarkerY
-                    ];
-                    centerLatLng = map.unproject(centerPixel, targetZoom);
+        const imageArrivee = (img) => (img.complete ? null : new Promise((resolve) => {
+            img.addEventListener('load', resolve, { once: true });
+        }));
+
+        const ouvreFicheEnPlace = async (popup) => {
+            const el = popup.getElement();
+            const ouverture = {};
+            ouvertureFiche = ouverture;
+            const abandonnee = () => ouvertureFiche !== ouverture;
+            const delaiImages = pause(ATTENTE_IMAGE);
+
+            el.classList.add('fiche-en-attente');
+            dimensionneFiche(popup);
+
+            // Hors de l'ecran, une image « lazy » attendrait la fin du vol.
+            // Celles que la feuille de style masque ne sont pas demandees.
+            const images = Array.from(el.querySelectorAll('img')).filter((img) => img.offsetParent);
+            images.forEach((img) => { img.loading = 'eager'; });
+            const illustration = images.find((img) => img.matches('.popup-image'));
+
+            if (illustration) {
+                const place = reservePlaceImage(illustration, el);
+                // Le texte suffit souvent a remplir la fiche : sa taille est
+                // alors connue sans l'image, et la carte part tout de suite.
+                const contenu = el.querySelector('.leaflet-popup-content');
+                if (contenu.scrollHeight <= contenu.clientHeight) {
+                    await place;
+                    if (abandonnee()) return;
+                    dimensionneFiche(popup);
                 }
             }
 
-            const currentCenter = map.getCenter();
-            const isSameCenter = currentCenter.distanceTo(centerLatLng) < 1e-6;
-            const currentZoom = map.getZoom();
+            await volVersFiche(popup);
+            if (abandonnee()) return;
+            await Promise.race([Promise.all(images.map(imageArrivee)), delaiImages]);
+            if (abandonnee()) return;
 
-            if (isSameCenter && currentZoom === targetZoom) {
-                return;
-            }
-
-            map.flyTo(centerLatLng, targetZoom, { duration: 0.45, easeLinearity: 0.2 });
+            ouvertureFiche = null;
+            el.classList.remove('fiche-en-attente');
         };
 
         const attachPopupActions = (popup, attempt = 0) => {
@@ -1850,74 +1907,6 @@ ${MOBILE_ROUTES}            </div>
             });
 
             initializeWikiLinks(popupElement);
-
-            const popupRoot = popupElement.closest('.leaflet-popup');
-            if (popupRoot) {
-                popupRoot.classList.toggle('popup-has-image', !!popupElement.querySelector('.popup-image-wrapper'));
-            }
-
-        };
-
-        const centerPopupOnceReady = (popup, attempt = 0) => {
-            if (!popup) {
-                return;
-            }
-
-            const ensureVisible = () => {
-                if (!map._popup || map._popup !== popup) {
-                    return;
-                }
-                if (typeof popup.update === 'function') {
-                    popup.update();
-                }
-                enforcePopupMaxHeight(popup, adjustPopupView);
-            };
-
-            const popupElement = popup.getElement();
-            if (!popupElement) {
-                if (attempt < 10) {
-                    requestAnimationFrame(() => centerPopupOnceReady(popup, attempt + 1));
-                }
-                return;
-            }
-
-            const pendingImages = Array.from(popupElement.querySelectorAll('img')).filter((img) => !img.complete);
-            if (pendingImages.length === 0) {
-                // No pending images, position immediately
-                ensureVisible();
-                return;
-            }
-
-            // Images still loading - wait for them before positioning
-            let remaining = pendingImages.length;
-            let settled = false;
-            let timeoutId = window.setTimeout(() => {
-                timeoutId = undefined;
-                if (!settled) {
-                    settled = true;
-                    ensureVisible();
-                }
-            }, 900);
-
-            const settle = () => {
-                if (settled) {
-                    return;
-                }
-                remaining -= 1;
-                if (remaining <= 0) {
-                    if (timeoutId) {
-                        window.clearTimeout(timeoutId);
-                        timeoutId = undefined;
-                    }
-                    settled = true;
-                    ensureVisible();
-                }
-            };
-
-            pendingImages.forEach((img) => {
-                img.addEventListener('load', settle, { once: true });
-                img.addEventListener('error', settle, { once: true });
-            });
         };
 
         // Désactive le clic droit sur les images et les fonds d'écran CSS (protection "Enregistrer sous")
@@ -2117,7 +2106,7 @@ ${MOBILE_ROUTES}            </div>
             }
             // Les points de parcours ne declenchent pas de recentrage/zoom.
             if (!currentOpenMarker?.__isParcoursPoint) {
-                centerPopupOnceReady(event.popup);
+                ouvreFicheEnPlace(event.popup);
             }
             attachPopupActions(event.popup);
             enhancePopupImagesWithAvif(event.popup.getElement());
@@ -2125,6 +2114,7 @@ ${MOBILE_ROUTES}            </div>
         map.on('popupclose', () => {
             hideWikiCard(true);
             currentOpenMarker = null;
+            ouvertureFiche = null;
         });
 
         // ---------------------------------------------------------------
@@ -2712,7 +2702,7 @@ ${MOBILE_ROUTES}            </div>
                     // Close any open popup first
                     map.closePopup();
 
-                    // Simply open the popup and let Leaflet + adjustPopupView handle positioning
+                    // Simply open the popup: ouvreFicheEnPlace handles positioning
                     // This mimics exactly what happens with manual marker clicks
                     trackPopupPageView(targetMarker);
                     targetMarker.openPopup();
@@ -6239,7 +6229,7 @@ ${MOBILE_ROUTES}            </div>
                     }
 
                     return fixTypoInHtml(`<div class="popup-text-container">${textHtml}${fullWidthBlocks.join('')}</div>`);
-                }, { maxWidth: 700 });
+                }, { maxWidth: 700, autoPan: false }); // voir ouvreFicheEnPlace
             });
         };
 
