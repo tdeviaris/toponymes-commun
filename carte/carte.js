@@ -340,6 +340,16 @@ ${MOBILE_ROUTES}            </div>
         window.addEventListener('navheightchange', () => {
             setTimeout(() => map.invalidateSize(false), 0);
         });
+        // Leaflet n'ecoute que le « resize » de la fenetre. Sur telephone, les
+        // barres du navigateur et le clavier changent la hauteur de la carte
+        // sans toujours le declencher : c'est donc la carte qu'on observe.
+        if (window.ResizeObserver) {
+            new ResizeObserver(() => {
+                if (map.getContainer().clientHeight) {
+                    map.invalidateSize({ debounceMoveend: true });
+                }
+            }).observe(map.getContainer());
+        }
 
         // --- Layer Control ---
         const osm = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
@@ -1717,10 +1727,22 @@ ${MOBILE_ROUTES}            </div>
         // ---------------------------------------------------------------
         const DUREE_VOL = 0.45;                 // secondes
         const ATTENTE_IMAGE = 900;              // ms laissees a l'image, depuis l'ouverture
+        const ATTENTE_CLAVIER = 1000;           // ms laissees au clavier du telephone pour se fermer
         const PROPORTIONS_PAR_DEFAUT = '4 / 5'; // un portrait, le cas le plus courant
         let ouvertureFiche = null;              // l'ouverture en cours, ou null
+        let volEnCours = null;                  // le dernier vol lance vers une fiche
 
         const pause = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+        // Certains navigateurs de telephone retrecissent la page quand le
+        // clavier s'ouvre. Une fiche mesuree a ce moment-la serait minuscule.
+        let hauteurAvantSaisie = 0;
+        document.addEventListener('focusin', (event) => {
+            if (event.target.matches('input, textarea')) {
+                hauteurAvantSaisie = map.getContainer().clientHeight;
+            }
+        });
+        const clavierReduitLaCarte = () => hauteurAvantSaisie - map.getContainer().clientHeight > 120;
 
         // Largeur, hauteur et ancrage de la fiche. popup.update() ferait de
         // meme, mais en refaisant le contenu : l'image repartirait de zero.
@@ -1759,9 +1781,10 @@ ${MOBILE_ROUTES}            </div>
             return { centre, zoom };
         };
 
-        // Deplace la carte ; la promesse est tenue a l'arrivee. Un vol
-        // interrompu (carte saisie, onglet cache) n'arrive jamais : le
-        // minuteur prend alors le relais.
+        // Deplace la carte ; la promesse est tenue a l'arrivee. Un vol peut ne
+        // pas arriver : carte saisie en route, ou animations gelees (Safari le
+        // fait pendant que le clavier se ferme). Le minuteur conclut alors, en
+        // posant la carte a destination si personne ne l'a prise en main.
         const volVersFiche = (popup) => new Promise((resolve) => {
             const { centre, zoom } = cadrageFiche(popup);
             const arrivee = () => map.getZoom() === zoom
@@ -1770,13 +1793,24 @@ ${MOBILE_ROUTES}            </div>
                 resolve();
                 return;
             }
+            const carte = map.getContainer();
+            let saisie = false;
+            const saisit = () => { saisie = true; };
             const termine = () => {
                 clearTimeout(minuteur);
                 map.off('moveend', verifie);
+                carte.removeEventListener('pointerdown', saisit);
                 resolve();
             };
             const verifie = () => { if (arrivee()) termine(); };
-            const minuteur = setTimeout(termine, DUREE_VOL * 1000 + 300);
+            const minuteur = setTimeout(() => {
+                const remplacee = !popup.isOpen() || volEnCours !== vol;
+                if (!saisie && !remplacee) map.setView(centre, zoom, { animate: false });
+                termine();
+            }, DUREE_VOL * 1000 + 300);
+            const vol = {};
+            volEnCours = vol;
+            carte.addEventListener('pointerdown', saisit);
             map.on('moveend', verifie);
             map.flyTo(centre, zoom, { duration: DUREE_VOL, easeLinearity: 0.2 });
         });
@@ -1826,6 +1860,14 @@ ${MOBILE_ROUTES}            </div>
 
             el.classList.add('fiche-en-attente');
             dimensionneFiche(popup);
+
+            if (clavierReduitLaCarte()) {
+                // Des que la carte retrouve sa hauteur, son « resize » relance
+                // l'ouverture et celle-ci est abandonnee.
+                await pause(ATTENTE_CLAVIER);
+                if (abandonnee()) return;
+                hauteurAvantSaisie = 0;
+            }
 
             // Hors de l'ecran, une image « lazy » attendrait la fin du vol.
             // Celles que la feuille de style masque ne sont pas demandees.
