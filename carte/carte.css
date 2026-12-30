@@ -1399,6 +1399,13 @@
             outline: 2px solid #FFD700;
             outline-offset: 2px;
         }
+        /* carte.js enveloppe d'un <picture> les images qui ont un apercu AVIF.
+           Cet element ne doit pas compter dans la mise en page : sinon la
+           hauteur de 100 % de la vignette mobile n'a plus de reference, et
+           l'image deborde de son cadre. */
+        .popup-image-button picture {
+            display: contents;
+        }
         .popup-image-wrapper .popup-image {
             width: 100%;
             height: auto;
